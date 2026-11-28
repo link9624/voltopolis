@@ -134,6 +134,7 @@ function openPlace(p, keep) {
   closeSheets();
   requestAnimationFrame(() => centerOn(S.home[0], S.home[1]));
   if (us.length > 1 && !saved) setTimeout(openPicker, 350);
+  setTimeout(maybeTour, 900);
 }
 function applyUtil(u, first) {
   const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0] || null;
@@ -601,6 +602,121 @@ function renderRegion(code) {
     el('button', { class: 'btn go', text: 'Zoom in on this region', onclick: () => zoomToRegion(code) }),
     el('p', { class: 'fine', text: 'Color on the map = the biggest source. Mix: EPA eGRID2023, electricity generated inside the region in 2023.' }));
 }
+// ---------- guided tour ----------
+// walks a new visitor from the whole country down to their house, their biggest supplier, the mix and the cost, then puts
+// everything back the way it was. Shown once (unless "Take the tour" or ?tour); "I've been here before" skips it for good.
+const T = { on: false, i: 0, steps: [], saved: null, busy: false, last: null };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function maybeTour() {
+  if (T.on || !S.region || $('#app').hidden) return;
+  if (!$('#picker').hidden) { setTimeout(maybeTour, 500); return; }  // let them pick their power company first
+  const forced = /[?&]tour\b/.test(location.search);
+  if (forced) history.replaceState(null, '', location.pathname + location.hash);
+  if (store.get('vp-toured') && !forced) return;
+  startTour(true); }
+function tourSteps() {
+  const R = S.region, code = S.rcode, RR = REGIONS[code], F = R.FL, zip = S.place.zip, rn = RSHORT[code] || (RR ? RR.name : code);
+  const hasImp = F && !F.island && F.imp >= 0.005, I = priceInfo();
+  const gm = RR ? Object.entries(groupMix(RR)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([g, v]) => `${({ gas: 'natural gas', other: 'other sources' }[g] || GROUPS[g].l.toLowerCase())} (${Math.round(v * 100)}%)`) : [];
+  const sup = R.top.concat(S.near.filter(r => r.imp)).map(q => [q, zipShare(q)]).filter(([, z]) => z.v > 0).sort((a, b) => b[1].v - a[1].v);
+  const top = sup[0], topImp = sup.find(([q]) => q.imp);
+  const fromTxt = hasImp ? F.from.filter(([, v]) => v >= 0.01).map(([c, v]) => `${RSHORT[c] || c} (${pctTxt(v)})`).join(', ') : '';
+  const mapPlant = q => { const [x, y] = S.proj.fwd(q.lon, q.lat); return [x, y]; };
+  // on phones the details sheet covers the bottom of the map, so nudge the plant up into view
+  const showPlant = q => { const [x, y] = mapPlant(q); centerOn(x, y); if (phone()) { const sh = $('#side').offsetHeight; box.scrollTop += sh / 2; } };
+  const st = [];
+  st.push({ title: 'Welcome to Voltopolis', welcome: true,
+    text: `See where the electricity in ZIP ${zip} comes from and what it costs. Want a quick tour? It takes about a minute.` });
+  st.push({ title: 'The big picture', target: ['#rlegend'], pad: 4,
+    go: async () => { closeSheets(); S.sel = null; S.selRegion = null; S.filter = null; S.rmode = true; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2); },
+    text: 'The US grid is split into regions that pool their power. Each region is colored by its biggest source, using the key here. The animated arrows show power flowing between regions. Tap any region to see its fuel mix.' });
+  st.push({ title: 'Your grid region', target: () => phone() ? ['#pQuery .qhead', '#pQuery .mixbar', '#pQuery .rrow'] : ['#pQuery'], pad: 6, scrollTop: '#pQuery',
+    go: async () => { selectRegion(code); },
+    text: `ZIP ${zip} is in ${rn}${RR ? `, which made ${fmt(RR.twh)} TWh of electricity in 2023` : ''}${gm.length ? `, mostly from ${gm.join(' and ')}` : ''}. ${hasImp ? `It also brought in about ${pctTxt(F.imp)} of its power from neighboring regions.` : F && F.island ? 'It\'s an island grid, so it makes all of its own power.' : 'It makes nearly all of its own power.'}` });
+  st.push({ title: 'Your home', target: ['.plant[aria-label="Your home"]', '.you'], pad: 10,
+    go: async () => { closeSheets(); S.selRegion = null; S.rmode = false; S.scope = 'r'; S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); if (phone()) box.scrollTop += 40; },
+    text: '"YOU" marks your home. Each building around it is a real power plant in your grid region, drawn by fuel. Bigger plants get bigger labels, and the lines run to the ones that make the most power.' });
+  st.push({ title: 'Imported or not', target: ['#scope'], pad: 4,
+    go: async () => { setScope('i'); if (!phone() && S.lv.includes(1.5) && S.zoom > 1.5) { S.zoom = 1.5; render(); centerOn(...S.region.home); } },
+    text: hasImp ? `Your region also buys power from its neighbors: ${fromTxt}. "+ Imports" adds those regions' plants in blue with dashed outlines. "My region" shows only local plants. "All" adds every other plant, grayed out because they don't supply you.`
+      : '"My region" shows only local plants. "+ Imports" adds plants in regions that send you power, in blue. "All" shows every plant, with the ones that don\'t supply you grayed out.' });
+  if (top) st.push({ title: 'Your biggest supplier', target: ['#pQuery .supbox'], pad: 6, scrollTop: '#pQuery',
+    go: async () => { select(top[0].i); await wait(60); showPlant(top[0]); },
+    text: `${top[0].name} makes more of your power than any other single plant: about ${sharePct(top[1].v)} of what ZIP ${zip} uses. Tap any building to see its share, size, operator and links to more about it.` });
+  if (topImp && topImp !== top) st.push({ title: 'An imported supplier', target: ['#pQuery .supbox'], pad: 6, scrollTop: '#pQuery',
+    go: async () => { if (S.scope === 'r') setScope('i'); select(topImp[0].i); await wait(60); showPlant(topImp[0]); },
+    text: `${topImp[0].name} is outside your region, in ${RSHORT[topImp[0].rg] || topImp[0].rg}, but it still supplies about ${sharePct(topImp[1].v)} of your power through imports. The math shows how that share is worked out.` });
+  st.push({ title: 'Your power mix', target: ['#utilBox', '#mixBar', '#impOpt'], pad: 6, scrollTop: '#pMix',
+    go: async () => { S.sel = null; render(); renderQuery(); if (phone()) openSheet('pMix'); setTab('mix'); },
+    text: `Your power company, then the full split of the power your region uses.${hasImp ? ' Imports are their own rows. Uncheck "Include imported power" to see only what\'s made locally.' : ''} Below that, tap a fuel to show only those plants on the map.` });
+  if (I) st.push({ title: 'What it costs', target: ['#tabCost .costhero'], pad: 6, scrollTop: '#pMix',
+    go: async () => { if (phone()) openSheet('pMix'); setTab('cost'); },
+    text: `A typical home here pays about ${cents(I.price)} per kWh, around ${money(I.price * I.kwh / 100)} a month. Below it you'll find how that compares with ${STNAME[I.st] || I.st} and the US, a slider for your own usage, and prices back to 2010, adjusted for inflation (you can turn that off).` });
+  st.push({ title: 'You\'re all set', done: true,
+    go: async () => { tourRestore(); },
+    text: `Tap Regions for the big picture, any building for its details, and "Your power" for your mix and cost. You can replay this tour from ${phone() ? '"About the data and method" at the bottom of Your power' : 'About, at the top right'}.` });
+  return st; }
+function startTour(welcome) {
+  if (T.on || !S.region) return;
+  $('#about').hidden = true; $('#layers').hidden = true;
+  T.on = true; T.saved = { scope: S.scope, tab: S.tab, withImp: S.withImp }; T.steps = tourSteps(); T.i = welcome ? 0 : 1;
+  $('#tour').hidden = false; document.addEventListener('keydown', tourKey); showStep(); requestAnimationFrame(tourFollow); }
+function tourRestore() {
+  const sv = T.saved; if (!sv) return;
+  S.sel = null; S.selRegion = null; S.filter = null; S.rmode = false; S.withImp = sv.withImp; S.zoom = defZoom();
+  if (S.scope !== sv.scope) setScope(sv.scope); setTab(sv.tab); buildMix(); closeSheets(); render(); renderQuery(); centerOn(...S.region.home); }
+function endTour(restore) {
+  if (!T.on) return; store.set('vp-toured', '1'); T.on = false; $('#tour').hidden = true; document.removeEventListener('keydown', tourKey);
+  if (restore) tourRestore(); T.saved = null; }
+function tourKey(e) { if (e.key === 'Escape') endTour(T.i > 0); else if (e.key === 'ArrowRight' && !T.busy) $('#tourNext').click(); else if (e.key === 'ArrowLeft' && !T.busy && T.i > 1) $('#tourBack').click(); }
+function tourRects() {
+  const st = T.steps[T.i]; if (!st || !st.target) return null;
+  const sels = typeof st.target === 'function' ? st.target() : st.target, rs = [];
+  sels.forEach(sel => document.querySelectorAll(sel).forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.height && !e.closest('[hidden]')) rs.push(r); }));
+  if (!rs.length) return null; const p = st.pad || 4;
+  const u = { l: Math.min(...rs.map(r => r.left)) - p, t: Math.min(...rs.map(r => r.top)) - p, r: Math.max(...rs.map(r => r.right)) + p, b: Math.max(...rs.map(r => r.bottom)) + p };
+  // keep the highlight inside the window
+  u.l = Math.max(2, u.l); u.t = Math.max(2, u.t); u.r = Math.min(innerWidth - 2, u.r); u.b = Math.min(innerHeight - 2, u.b); return u; }
+function placeTour(force) {
+  const hl = $('#tourHL'), card = $('#tourCard'), u = tourRects(), key = u ? [u.l, u.t, u.r, u.b].map(Math.round).join() : 'none';
+  if (!force && key === T.last) return; T.last = key;
+  if (!u) { hl.className = 'none'; hl.removeAttribute('style'); }
+  else { hl.className = ''; Object.assign(hl.style, { left: u.l + 'px', top: u.t + 'px', width: (u.r - u.l) + 'px', height: (u.b - u.t) + 'px' }); }
+  // dim everything except the highlighted part (an SVG with a hole renders the same on every browser)
+  const W0 = innerWidth, H0 = innerHeight; $('#tourDim').setAttribute('viewBox', `0 0 ${W0} ${H0}`);
+  $('#tourDim path').setAttribute('d', `M0 0H${W0}V${H0}H0Z` + (u ? `M${u.l} ${u.t}H${u.r}V${u.b}H${u.l}Z` : ''));
+  const cw = card.offsetWidth, ch = card.offsetHeight, vw = innerWidth, vh = innerHeight, m = 8, top0 = phone() ? 52 : 60;
+  let x, y;
+  if (!u) { x = (vw - cw) / 2; y = Math.max(top0, (vh - ch) / 2); }
+  else {
+    x = Math.min(vw - cw - m, Math.max(m, (u.l + u.r) / 2 - cw / 2));
+    const below = vh - u.b - m, above = u.t - top0;
+    if (!phone() && vw - u.r > cw + 24 && u.r - u.l < vw / 2) { x = u.r + 14; y = Math.min(vh - ch - m, Math.max(top0, u.t)); } // room beside it (desktop)
+    else if (!phone() && u.l > cw + 24 && u.r - u.l < vw / 2) { x = u.l - cw - 14; y = Math.min(vh - ch - m, Math.max(top0, u.t)); }
+    else if (below >= ch + 12 && (below >= above || above < ch + 12)) y = u.b + 12;
+    else if (above >= ch + 12) y = u.t - ch - 12;
+    else y = below > above ? vh - ch - m : top0; }
+  card.style.left = Math.round(x) + 'px'; card.style.top = Math.round(y) + 'px'; }
+function tourFollow() { if (!T.on) return; placeTour(false); requestAnimationFrame(tourFollow); }
+async function showStep() {
+  const st = T.steps[T.i], n = T.steps.length - 1; T.busy = true;
+  $('#tourNext').disabled = $('#tourBack').disabled = true; $('#tourCard').classList.add('fading');
+  if (st.go) { await st.go(); await wait(phone() ? 380 : 250); }
+  if (st.scrollTop) { const pan = $(st.scrollTop), sels = typeof st.target === 'function' ? st.target() : st.target, t = sels && document.querySelector(sels[0]);
+    if (t && !phone()) t.scrollIntoView({ block: 'nearest' }); else if (pan) pan.scrollTop = 0; await wait(60); }
+  $('#tourStep').textContent = st.welcome ? 'Welcome' : `Tour · ${T.i} of ${n}`;
+  $('#tourTitle').textContent = st.title; $('#tourText').textContent = st.text;
+  $('#tourDots').replaceChildren(...(st.welcome ? [] : T.steps.slice(1).map((_, k) => el('i', { class: k + 1 === T.i ? 'on' : k + 1 < T.i ? 'past' : '' }))));
+  $('#tourBack').textContent = st.welcome ? 'I\'ve been here before' : 'Back'; $('#tourBack').hidden = !st.welcome && T.i <= 1;
+  $('#tourNext').textContent = st.welcome ? 'Show me around' : st.done ? 'Done' : 'Next';
+  $('#tourX').setAttribute('aria-label', st.welcome ? 'Close' : 'Skip the tour');
+  placeTour(true); $('#tourCard').classList.remove('fading');
+  $('#tourNext').disabled = $('#tourBack').disabled = false; T.busy = false; $('#tourNext').focus({ preventScroll: true }); }
+$('#tourNext').addEventListener('click', () => { if (T.busy) return; const st = T.steps[T.i]; if (st.done) { endTour(false); T.saved = null; return; } T.i++; showStep(); });
+$('#tourBack').addEventListener('click', () => { if (T.busy) return; if (T.steps[T.i].welcome) { endTour(false); return; } if (T.i > 1) { T.i--; showStep(); } });
+$('#tourX').addEventListener('click', () => endTour(T.i > 0));
+$('#tourAgain').addEventListener('click', () => { if (!S.region) { $('#about').hidden = true; toast('Enter a ZIP code first, then take the tour'); return; } startTour(false); });
+addEventListener('resize', () => { if (T.on) placeTour(true); });
 // ---------- power company picker ----------
 function openPicker() {
   const p = S.place, us = p.utils; if (!us.length) return;

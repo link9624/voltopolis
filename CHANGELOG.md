@@ -2,6 +2,22 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.7.0 — 2026-11-28
+
+- **Guided tour for new visitors.** After you enter a ZIP (and pick your power company, if asked), a welcome card offers a one-minute tour, or "I've been here before" to skip it for good. The tour drives the real app, highlighting each part with the rest of the screen dimmed:
+  1. The big picture: the whole country by grid region, with the color key.
+  2. Your grid region: what it makes, its main fuels and how much it imports.
+  3. Your home on the map.
+  4. Imported or not: the My region / + Imports / All switch, naming the regions you import from.
+  5. Your biggest supplier: the plant that makes the most of your ZIP's power.
+  6. An imported supplier, when there is one.
+  7. Your power mix.
+  8. What it costs.
+  9. You're all set.
+- At the end, or if you close it partway (✕ or Esc), the app returns to its normal screen with your settings as they were. It works on phones and desktops, with arrow keys and Esc on desktop.
+- Replay it from **About → Take the tour** (on phones: "About the data and method" at the bottom of Your power), or by adding `?tour` to the link.
+- New test `tools/tourcheck.py` walks the tour for 5 ZIPs on phone and desktop. It checks every highlight is on screen and not covered by the card, the screen is restored at the end, the tour doesn't return on reload, and "I've been here before" and closing partway both work. `spotcheck.py` now skips the tour.
+
 ## 0.6.2 — 2026-11-27
 
 - **Fuel filters are exact.** Plants that overlap at a zoom level merge into one sprite with a "+N" count. Before, a merged sprite stayed lit if any plant in it matched the filter, so a wind farm could show under "natural gas". Now matching plants are placed first and only merge with each other, so every lit sprite is the fuel you picked. Checked across 5 ZIPs, phone and desktop, every filter and several zoom levels.

@@ -51,6 +51,7 @@ def main():
             for size, opts in SIZES.items():
                 for z in zips:
                     pg = b.new_page(**opts); errs = []
+                    pg.add_init_script("try { localStorage.setItem('vp-toured', '1') } catch (e) {}")  # the tour has its own check (tourcheck.py)
                     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: m.type == 'error' and errs.append(m.text))
                     pg.goto(f'http://127.0.0.1:{port}/#{z}'); pg.wait_for_timeout(2600)
                     if pg.is_visible('#picker'): pg.click('#pickUnsure'); pg.wait_for_timeout(300)

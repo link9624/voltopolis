@@ -13,6 +13,7 @@
 - **Your power: what it costs.** A typical monthly bill at your power company's price (adjustable usage slider), your company vs state vs U.S. price per kWh, and price history since 2010, inflation-adjusted by default.
 - **The map.** A pannable pixel-art map of the whole lower 48 (Alaska, Hawaii and Puerto Rico get their own), with 12,612 US power plants as animated 16-bit sprites at their real locations. Dashed lines run to your home from the 12 plants that make the most of your region's electricity. Sprites and labels never overlap at any zoom: crowded plants are nudged apart or grouped into "+N" clusters.
 - **Made elsewhere.** An estimate of how much of your region's power came in from neighboring regions in 2023, and from where (EIA-930 grid data), shown in the mix panel and as arrows in the region view.
+- **Guided tour.** New visitors get a one-minute tour that walks the real app from the whole country down to their house, their biggest supplier, the mix and the cost. "I've been here before" skips it; replay it from About.
 - **Imported power in the mix.** An "Include imported power" checkbox (on by default) adds "Imported from …" rows to the fuel mix, so it covers everything your region uses, not just what it makes. Plant details show each plant's estimated share of the power used at your ZIP, local or imported.
 - **My region / + Imports / All.** "+ Imports" (default) draws your region's plants plus those in the regions it imports from (blue dashed tags). "My region" hides the imports; "All" adds every other plant in gray.
 - **Region view.** Zoom all the way out to see every grid region shaded by its biggest source, with a mini mix bar on each. Tap one for its full mix, plant count and biggest plants.
@@ -76,6 +77,15 @@ Screenshots, contact sheets and `report.json` go to `tools/out/spotcheck/`:
 pip install playwright pillow && python3 -m playwright install chromium
 cd tools && python3 spotcheck.py            # or: python3 spotcheck.py 20120 80202
 ```
+
+`tools/tourcheck.py` walks the guided tour for 5 ZIPs at phone and desktop sizes. It checks:
+
+- every highlighted element is on screen and not covered by the tour card
+- "Done" restores the normal screen
+- the tour doesn't come back after a reload
+- "I've been here before" and closing partway both work
+
+Screenshots of each step go to `tools/out/tourcheck/`.
 
 ## Versions and releases
 
