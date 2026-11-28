@@ -69,7 +69,10 @@ const CHOICE = new Set(['CT', 'DE', 'DC', 'IL', 'ME', 'MD', 'MA', 'NH', 'NJ', 'N
 const MIXKEY = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' };
 const groupMix = R => { const m = {}; if (R) for (const [k, v] of Object.entries(R.mix)) { const g = MIXKEY[k] || 'other'; m[g] = (m[g] || 0) + v / 100; } return m; };
 const topGroup = R => Object.entries(groupMix(R)).sort((a, b) => b[1] - a[1])[0][0];
-const isRV = () => !!S.rvl && S.rvl.includes(S.zoom);
+// region mode is sticky: reaching the fully-zoomed-out view (or tapping Regions) turns it on, and it stays on through zooms
+// until Regions is tapped again or a plant is picked
+const atFit = () => !!S.rvl && S.rvl.includes(S.zoom);
+const isRV = () => !!S.rvl && (S.rmode || atFit());
 // which pre-rendered world a ZIP belongs to
 const worldOf = p => p.lon < -129 && p.lat > 50 ? 'AK' : p.lon < -150 && p.lat < 25 ? 'HI' : p.lon > -68 && p.lon < -64 && p.lat < 19.5 ? 'PR'
   : p.lon > -128 && p.lon < -65 && p.lat > 24 && p.lat < 50.5 ? 'L48' : null;
@@ -113,7 +116,7 @@ function computeLevels() { const fit = Math.round(Math.min(box.clientWidth / W, 
   S.lv = S.rvl.concat(BASE_LEVELS.filter(l => l > S.rvl[S.rvl.length - 1] * 1.25)); }
 function openPlace(p, keep) {
   const wn = worldOf(p); if (!wn) return;
-  S.place = p; if (!keep) { S.sel = null; S.filter = null; S.selRegion = null; } S.layouts = {};
+  S.place = p; if (!keep) { S.sel = null; S.filter = null; S.selRegion = null; S.rmode = false; } S.layouts = {};
   $('#start').hidden = true; $('#app').hidden = false;
   $('#zipLbl').textContent = p.zip; $('#cityLbl').textContent = p.city + ', ' + p.st;
   document.title = 'Voltopolis — ' + p.city + ', ' + p.st;
@@ -236,12 +239,12 @@ function sizeTerrain(z, rv) {
   S.tiles.forEach(t => t.imgs.forEach(im => { im.style.left = t.c * T * z + 'px'; im.style.top = t.r * T * z + 'px'; im.style.width = t.w * z + 'px'; im.style.height = t.h * z + 'px'; }));
 }
 function render() {
-  if (!S.region) return; const z = S.zoom, rv = isRV(), R = S.region;
+  if (!S.region) return; if (atFit()) S.rmode = true; const z = S.zoom, rv = isRV(), R = S.region;
   const sw = Math.round(W * z), sh = Math.round(H * z);
   scene.style.width = sw + 'px'; scene.style.height = sh + 'px';
-  sizeTerrain(z, rv); box.classList.toggle('rv', rv); $('#scope').hidden = rv; $('#rlegend').hidden = !rv;
-  $('#zread').textContent = rv ? (S.wname === 'L48' ? 'US' : S.wname) : z + '×';
-  const rb = $('#rvBtn'); rb.classList.toggle('on', rv); rb.setAttribute('aria-pressed', rv); rb.title = rv ? 'Back to the plants near you' : 'See the whole country by grid region';
+  sizeTerrain(z, atFit()); box.classList.toggle('rv', rv); $('#scope').hidden = rv; $('#rlegend').hidden = !rv;
+  $('#zread').textContent = atFit() ? (S.wname === 'L48' ? 'US' : S.wname) : z + '×';
+  const rb = $('#rvBtn'); rb.classList.toggle('on', rv); rb.setAttribute('aria-pressed', rv); rb.title = rv ? 'Regions mode is on: tap to see power plants again' : 'Regions mode: shade the map by grid region';
   if (rv) return renderRegions(z, sw, sh);
   const L = layout(z), s = L.s;
   // labels
@@ -339,11 +342,11 @@ function renderRegions(z, sw, sh) {
   $('#tags').replaceChildren(...labs, el('span', { class: 'you', text: 'YOU', style: `left:${hx * z}px;top:${hy * z - 21 * s - 4}px;font-size:${phone() ? 11 : 13}px` }));
   const used2 = new Set(list.map(r => r.top));
   $('#rlegend').replaceChildren(el('b', { text: 'Biggest source in each region' }), ...Object.entries(GROUPS).filter(([k]) => used2.has(k)).map(([k, G]) => el('span', {}, [el('i', { style: `background:${G.c}` }), document.createTextNode(G.l)])));
-  $('#filterChip').hidden = true; $('#hint').hidden = false; $('#hint').textContent = 'Tap a region to see its mix · zoom in for plants';
+  $('#filterChip').hidden = true; $('#hint').hidden = false; $('#hint').textContent = phone() ? 'Tap a region for its mix' : 'Tap a region for its mix · tap Regions again for plants';
 }
 function selectRegion(code) { S.selRegion = code; S.sel = null; render(); renderQuery(); if (phone()) openSheet('pQuery'); }
 function zoomToRegion(code) {
-  const r = regionList().find(x => x.code === code); if (!r) return;
+  const r = regionList().find(x => x.code === code); if (!r) return; S.rmode = false;
   if (code !== S.rcode && S.scope !== 'a' && !(S.scope === 'i' && S.region.impSet.has(code))) { setScope('a'); toast('Showing all plants. Gray ones are outside your grid region.'); } const [x0, y0, x1, y1] = r.bb, bw = box.clientWidth * 0.92, bh = box.clientHeight * 0.92;
   const plantLv = S.lv.filter(l => !S.rvl.includes(l)), fits = plantLv.filter(l => (x1 - x0) * l <= bw && (y1 - y0) * l <= bh); const t = fits.length ? fits[fits.length - 1] : plantLv[0];
   S.zoom = t; render(); renderQuery(); centerOn((x0 + x1) / 2, (y0 + y1) / 2); if (phone()) closeSheets(); }
@@ -410,7 +413,7 @@ function buildMix() {
   const sup = R.top.concat(S.near.filter(r => r.imp)).map(q => [q, zipShare(q).v]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
   $('#topList').replaceChildren(...sup.map(([q, v]) => el('button', { class: 'btn toprow' + (q.imp ? ' imp' : ''), onclick: () => { select(q.i, true); } }, [
     el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() + (q.imp ? ' · imported from ' + (RSHORT[q.rg] || q.rg) : '') }), el('span', { class: 'num', text: sharePct(v) })])));
-  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.scope === 'a' ? '; plants outside your region are gray' : ''}. Zoom all the way out to compare every region.` : 'No grid region found for this ZIP.';
+  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). ${S.withImp && R.FL && !R.FL.island && R.FL.imp >= 0.005 ? 'Imports: our estimate from EIA-930 2023 data.' : 'Power traded with neighboring regions isn\'t counted.'} The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.scope === 'a' ? '; plants outside your region are gray' : ''}. Tap Regions (top) to compare every region.` : 'No grid region found for this ZIP.';
 }
 // ---------- what it costs ----------
 function priceInfo() {
@@ -511,7 +514,7 @@ function buildLegend() {
 // ---------- selection / query ----------
 function select(i, center) {
   if (i != null && S.scope === 'r' && PLANTS[i] && S.near && (S.near.find(r => r.i === i) || {}).imp) { S.sel = i; setScope('i'); }
-  S.sel = i; S.selRegion = null; if (i != null && isRV()) S.zoom = defZoom(); render(); renderQuery();
+  S.sel = i; S.selRegion = null; if (i != null && isRV()) { S.rmode = false; if (atFit()) S.zoom = defZoom(); } render(); renderQuery();
   if (i != null && phone()) openSheet('pQuery');
   if (i != null && center) { const p = PLANTS[i], [x, y] = S.proj.fwd(p.lon, p.lat); if (x > 0 && y > 0 && x < W && y < MH) centerOn(x, y); }
 }
@@ -631,11 +634,12 @@ side.addEventListener('touchend', () => { if (!sw || !sw.live) { sw = null; retu
   else { pan.style.transition = 'transform .15s ease-out'; pan.style.transform = ''; }
   sw = null; });
 side.addEventListener('touchcancel', () => { if (sw && sw.pan) { sw.pan.style.transform = ''; } sw = null; });
-// Regions button (top bar): jump to the whole-country region view, or back to your area
+// Regions button (top bar): turn region mode on (whole country) or off (back to plants)
 $('#rvBtn').addEventListener('click', () => {
   if (!S.region) return;
-  if (isRV()) { S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); return; }
-  S.sel = null; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2);
+  if (isRV()) { // back to plants: where you are, or near home if you were looking at the whole country
+    S.rmode = false; S.selRegion = null; if (atFit()) { S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); } else { render(); renderQuery(); } return; }
+  S.sel = null; S.rmode = true; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2);
   if (phone()) closeSheets(); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const w = b.dataset.close; if (w === 'sheet') closeSheets(); else if (w === 'layers') toggleLayers(false); else if (w === 'picker') $('#picker').hidden = true; else $('#about').hidden = true; }));
 document.querySelectorAll('[data-about]').forEach(b => b.addEventListener('click', () => { $('#about').hidden = false; }));
@@ -661,7 +665,7 @@ function zoomBy(d) { const b = box.getBoundingClientRect(); setZoom(stepZ(d), fo
 function centerOn(x, y) { box.scrollLeft = scene.offsetLeft + x * S.zoom - box.clientWidth / 2; box.scrollTop = scene.offsetTop + y * S.zoom - box.clientHeight / 2; }
 $('#zin').addEventListener('click', () => zoomBy(1)); $('#zout').addEventListener('click', () => zoomBy(-1));
 const defZoom = () => { const pref = phone() ? 1.5 : 2; return S.lv.includes(pref) ? pref : (S.lv.find(l => l > pref) || S.lv[S.lv.length - 1]); };
-$('#homeBtn').addEventListener('click', () => { if (isRV()) { S.zoom = defZoom(); render(); renderQuery(); } centerOn(...S.region.home); });
+$('#homeBtn').addEventListener('click', () => { if (atFit()) { S.zoom = defZoom(); render(); renderQuery(); } centerOn(...S.region.home); });
 let G = null, wheelT = 0, drag = null, eat = false;
 function live(k) { const t = Math.max(S.lv[0], Math.min(S.lv[S.lv.length - 1], S.zoom * k)); G.k = t / S.zoom; scene.style.transformOrigin = `${G.f.ox}px ${G.f.oy}px`; scene.style.transform = `scale(${G.k})`; $('#zread').textContent = t.toFixed(1) + '×'; }
 function commit() { const g = G; G = null; if (!g) return; scene.style.transform = ''; const t = snap(S.zoom * g.k); if (t === S.zoom) { render(); return; } setZoom(t, g.f); }
@@ -678,7 +682,7 @@ box.addEventListener('click', e => { if (eat) { e.stopPropagation(); e.preventDe
 box.addEventListener('keydown', e => { if (e.key === '+' || e.key === '=') { zoomBy(1); e.preventDefault(); } else if (e.key === '-') { zoomBy(-1); e.preventDefault(); } });
 let lastPhone = phone(), rsT = 0; addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => {
   const p = phone(); if (p !== lastPhone) { lastPhone = p; if (!p) closeSheets(); if (S.place) openPlace(S.place, true); return; }
-  if (!S.region || $('#app').hidden) return; const wasRV = isRV(); computeLevels(); S.zoom = wasRV ? S.lv[0] : snap(S.zoom); render(); }, 150); });
+  if (!S.region || $('#app').hidden) return; const wasFit = atFit(); computeLevels(); S.zoom = wasFit ? S.lv[0] : snap(S.zoom); render(); }, 150); });
 
 // ---------- boot ----------
 const hz = location.hash.replace('#', ''); if (/^\d{5}$/.test(hz)) { zipIn.value = hz; go(hz); }

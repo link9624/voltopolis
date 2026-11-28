@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.6.1 — 2026-11-27
+
+- **Regions is now a mode that stays on.** Tap Regions (or zoom all the way out) and the map shades every grid region. It stays that way as you zoom in, using the full-detail terrain, until you tap Regions again, pick a plant, or use "Zoom in on this region". Turning it off returns to plants where you are, or near home if you were looking at the whole country. A new ZIP always starts on plants.
+- The map notes in the mix tab and the About page mention the Regions button and the imports estimate.
+
 ## 0.6.0 — 2026-11-27
 
 - **Imported power in the mix.** The "Where it comes from" tab now runs: power company (no white box), summary bar, then an **Include imported power** checkbox (on by default, remembered). When it's on, each source of imports is its own row, e.g. "Imported from Canada 9%" next to Hydro and Nuclear, with that region's main fuels. Local fuels are scaled to the share made inside your region, so the rows add up to 100% of what your region uses. When it's off, you see only power made inside your region (EPA's mix). The summary bar and the phone's bottom strip follow the checkbox.
