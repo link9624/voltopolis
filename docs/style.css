@@ -295,3 +295,22 @@ a.ver { color: inherit; }
 .mixrow.imprt .pct { color: #2f5f9e; }
 #utilBox { padding: 0 2px; }
 #impChk:disabled { display: none; }
+
+/* other plants at the same spot */
+.spotbox { padding: 8px; display: flex; flex-direction: column; gap: 8px; flex: none; }
+.spothead { display: flex; flex-direction: column; gap: 4px; }
+.spottypes { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.spottypes span { display: inline-flex; align-items: center; gap: 3px; }
+.spottypes img { width: 20px; height: 31px; object-fit: cover; object-position: bottom; image-rendering: pixelated; margin-top: -6px; }
+.spotlist { gap: 6px; }
+.spotrow { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 50px; padding: 2px 8px 2px 4px; text-align: left; width: 100%; }
+.spotrow .ic { height: 40px; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; }
+.spotrow .ic img { width: 30px; height: 46.5px; image-rendering: pixelated; }
+.spotrow .nm { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.spotrow .n { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spotrow .qty { font-family: VT323, monospace; font-size: 16px; color: #3b3933; }
+.spotrow .rel { display: flex; flex-direction: column; align-items: flex-end; font-family: VT323, monospace; line-height: 1; gap: 1px; }
+.spotrow .rel b { font-size: 22px; font-weight: 400; }
+.spotrow .rel small { font-size: 13px; color: #57544c; white-space: nowrap; }
+.spotrow.imp { border-left: 3px dashed #3d6fb5; } .spotrow.imp .rel { color: #2f5f9e; }
+.spotrow.out .rel, .spotrow.storage .rel { color: #6b6860; }

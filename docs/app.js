@@ -179,7 +179,9 @@ function Grid(cs) { const m = new Map(), key = (x, y) => (x + 4096) * 65536 + (y
   return { add(b, it) { each(b, 0, k => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(it); }); },
     any(b, pad, test) { return each(b, pad, k => { const a = m.get(k); return !!a && a.some(test); }); } }; }
 function layout(z) {
-  const key = z + (phone() ? 'p' : 'd') + S.scope; if (S.layouts[key]) return S.layouts[key];
+  const key = z + (phone() ? 'p' : 'd') + S.scope + (S.filter || ''); if (S.layouts[key]) return S.layouts[key];
+  // with a fuel filter on, matching plants are placed first and only group with each other, so a lit sprite is always that fuel
+  const fm = p => !S.filter || MIXGROUP[p.fuel] === S.filter;
   const s = SCALE[z] || 0.5, showNames = s >= 0.75, tagFs = phone() ? 15 : 17, R = S.region, T = S.world, isMax = z === S.lv[S.lv.length - 1];
   const tagFont = tagFs + 'px VT323, monospace', states = [], cities = [];
   const stFs = Math.max(10, Math.min(20, Math.round(5 + z * 4))), full = z >= 1.5;
@@ -208,7 +210,7 @@ function layout(z) {
     const fn = (ax, ay) => boxOf(kind, ax, ay, label, tagFont, tagFs), isTop = R.topIds.has(p.i);
     let spot = find(fn, tx, ty, [[0, 0]].concat(near));
     // only cluster with plants on the same side of the region line, so gray and colored never mix
-    let nq = null, nd = 1e9; for (const q of placed) { if (!q.p || cat(q.p) !== cat(p)) continue; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } }
+    let nq = null, nd = 1e9; for (const q of placed) { if (!q.p || cat(q.p) !== cat(p) || fm(q.p) !== fm(p)) continue; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } }
     const close = nq && nd < Math.max(sw * 2.4, 40);
     if (!spot && (isMax || (isTop && !close))) spot = find(fn, tx, ty, far); // at max zoom (and for top sources) look farther instead of merging
     if (spot) { put({ p, tx, ty, ...spot, members: [] }); return; }
@@ -218,9 +220,8 @@ function layout(z) {
   // state names
   T.stateLabels.forEach(l => { const n = full ? l.n : l.a, x = l.x * z, y = l.y * z, w = measure(n, `700 ${stFs}px "Pixelify Sans", sans-serif`) + n.length * 2 + 6;
     const b = { x0: x - w / 2, x1: x + w / 2, y0: y - stFs / 2 - 2, y1: y + stFs / 2 + 2 }; if (hit(b, hb, 8) || gO.any(b, 4, o => hit(b, o, 4)) || gP.any(b, 4, q => q.city && hit(b, q.box, 4))) return; obst(b); states.push({ n, x, y, fs: stFs }); });
-  R.regCand.forEach(placePlant); // biggest 12 come first in this list
-  if (S.scope !== 'r') R.impCand.forEach(placePlant);
-  if (S.scope === 'a') R.othCand.forEach(placePlant);
+  const cands = R.regCand.concat(S.scope !== 'r' ? R.impCand : [], S.scope === 'a' ? R.othCand : []); // biggest 12 of your region come first
+  (S.filter ? cands.filter(fm).concat(cands.filter(p => !fm(p))) : cands).forEach(placePlant);
   tiers.filter(c => c.tier !== 1).forEach(placeCity);
   const out = { z, s, isMax, showNames, tagFs, states, cities, placed, hidden: new Map() };
   placed.forEach(q => q.members.forEach(m => out.hidden.set(m.i, q)));
@@ -280,7 +281,7 @@ function render() {
     const dim = S.filter && !q.home && !grp.some(m => MIXGROUP[m.fuel] === S.filter);
     const c = q.home ? 'in' : cat(q.p), out = c === 'out', imp = c === 'imp';
     const name = q.home ? 'Your home' : q.p.name + (q.members.length ? ` and ${q.members.length} more` : '') + (imp ? ` (in the ${RSHORT[q.p.rg] || q.p.rg} region, which sends power to yours)` : out ? ' (outside your grid region, not part of your mix)' : '');
-    const b = el('button', { class: 'plant' + (dim ? ' dim' : '') + (out ? ' out' : '') + (imp ? ' imp' : '') + (selRep === q ? ' sel' : ''), style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, 'aria-label': name, title: name },
+    const b = el('button', { 'data-g': q.home ? '' : MIXGROUP[q.p.fuel] || q.p.fuel, class: 'plant' + (dim ? ' dim' : '') + (out ? ' out' : '') + (imp ? ' imp' : '') + (selRep === q ? ' sel' : ''), style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, 'aria-label': name, title: name },
       [el('img', { src: S.anim ? `sprites/${kind}.gif` : `sprites/still/${kind}.png`, width: w, height: h, alt: '', draggable: 'false', style: `width:${w}px;height:${h}px` })]);
     if (!q.home) b.addEventListener('click', () => select(q.p.i)); else b.addEventListener('click', () => select(null));
     sp.push(b);
@@ -518,6 +519,28 @@ function select(i, center) {
   if (i != null && phone()) openSheet('pQuery');
   if (i != null && center) { const p = PLANTS[i], [x, y] = S.proj.fwd(p.lon, p.lat); if (x > 0 && y > 0 && x < W && y < MH) centerOn(x, y); }
 }
+// other plants drawn under the same sprite: what they are, how big, and how much of your power each supplies
+function spotList(p, rep, others, L) {
+  const info = m => { const Z = zipShare(m); return { m, Z, F: FUELS[m.fuel] }; };
+  const ranked = others.map(info).sort((a, b) => b.Z.v - a.Z.v || b.m.mw - a.m.mw);
+  // every type shows up: the leading plant of each type first, then the rest
+  const seen = new Set(), lead = ranked.filter(x => !seen.has(x.F.l) && seen.add(x.F.l)), list = lead.concat(ranked.filter(x => !lead.includes(x))).slice(0, Math.max(12, lead.length)).sort((a, b) => b.Z.v - a.Z.v || b.m.mw - a.m.mw);
+  // type summary with sprites: "2 wind · 1 natural gas"
+  const byType = {}; ranked.forEach(({ F }) => { byType[F.l] = byType[F.l] || { n: 0, sp: F.sp }; byType[F.l].n++; });
+  const types = Object.entries(byType).sort((a, b) => b[1].n - a[1].n);
+  const n = others.length, drawnAs = rep && rep.p && rep.p.i !== p.i ? rep.p : null;
+  const head = el('div', { class: 'spothead' }, [
+    el('b', { text: `${n} more plant${n > 1 ? 's' : ''} at this spot` }),
+    el('div', { class: 'spottypes' }, types.map(([l, t]) => el('span', {}, [el('img', { src: `sprites/still/${t.sp}.png`, alt: '' }), document.createTextNode(`${t.n} ${l.toLowerCase()}`)]))),
+    el('span', { class: 'fine', text: (drawnAs ? `On the map this spot is drawn as ${shortName(drawnAs.name)} (+${rep.members.length}). ` : '') + (L.isMax ? 'They sit at nearly the same location, so they share one picture.' : 'Zoom in to separate them, or tap one below.') })]);
+  const rel = ({ Z }) => Z.how === 'storage' ? ['storage', 'Storage', 'stores power'] : Z.how === 'idle' ? ['', '0%', 'no 2023 output'] : Z.how === 'out' ? ['out', '0%', 'not your supply'] : [Z.how === 'imp' ? 'imp' : '', sharePct(Z.v), Z.how === 'imp' ? 'imported' : 'of your power'];
+  const rows = list.map(x => { const [cls, big, small] = rel(x), { m, F } = x;
+    return el('button', { class: 'btn spotrow ' + cls, onclick: () => select(m.i), title: m.name }, [
+      el('span', { class: 'ic' }, [el('img', { src: `sprites/still/${F.sp}.png`, alt: '' })]),
+      el('span', { class: 'nm' }, [el('span', { class: 'n', text: m.name.replace(/\s*\(\d+\)$/, '') }), el('span', { class: 'qty', text: `${F.l} · ${fmt(m.mw)} MW` })]),
+      el('span', { class: 'rel' }, [el('b', { text: big }), el('small', { text: small })])]); });
+  if (ranked.length > list.length) rows.push(el('p', { class: 'fine', text: `…and ${ranked.length - list.length} more small ones. Zoom in to see them.` }));
+  return [el('div', { class: 'sunk spotbox' }, [head, el('div', { class: 'col spotlist' }, rows)])]; }
 function renderQuery() {
   const qb = $('#qBody'), rv = isRV(); $('#qTitle').textContent = rv ? 'Region details' : 'Plant details';
   $('#qTitle').dataset.sub = rv ? (S.selRegion && REGIONS[S.selRegion] ? (RSHORT[S.selRegion] || REGIONS[S.selRegion].name) : '') : (S.sel != null && PLANTS[S.sel] ? shortName(PLANTS[S.sel].name) : '');
@@ -561,7 +584,7 @@ function renderQuery() {
     ['Find website', `https://www.google.com/search?q=${q('"' + nm + '" ' + (p.owner || '') + ' ' + (p.st || '') + ' power plant')}`, 'Search the web for the plant or its operator']].filter(Boolean);
   kids.push(el('div', { class: 'links' }, links.map(([t, href, tip]) => el('a', { class: 'btn lk', href, target: '_blank', rel: 'noopener noreferrer', title: tip, text: t + ' ↗' }))));
   if (p.eia) kids.push(el('p', { class: 'fine', text: `EIA plant ID ${p.eia}. There's no national list of plant websites, so "Find website" runs a web search.` }));
-  if (others.length) kids.push(el('p', { class: 'sub', text: L.isMax ? 'Also at this spot (these sit at nearly the same location):' : 'Also at this spot (zoom in to separate):' }), el('div', { class: 'row' }, others.slice(0, 8).map(m => el('button', { class: 'btn', text: shortName(m.name), onclick: () => select(m.i) }))));
+  if (others.length) kids.push(...spotList(p, rep, others, L));
   qb.replaceChildren(...kids);
 }
 function renderRegion(code) {

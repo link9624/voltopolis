@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
-<meta name="app-version" content="0.6.1">
+<meta name="app-version" content="0.6.2">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Voltopolis — where your power comes from</title>
 <meta name="description" content="Enter a US ZIP code and see the power plants that feed your home, as a retro pixel-art map.">
 <link rel="preload" href="fonts/pixelify-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/vt323-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=0.6.1">
+<link rel="stylesheet" href="style.css?v=0.6.2">
 <link rel="icon" href="sprites/nuclear.gif">
 </head>
 <body>
@@ -42,14 +42,14 @@
         <button class="btn" data-zip="10001">New York</button>
         <button class="btn" data-zip="98101">Seattle</button>
       </div>
-      <p class="fine"><a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.6.1</a> · Data: EPA eGRID2023 (12,612 plants and grid-region fuel mixes, 2023) and EPA Power Profiler (ZIP to power company). <button class="linkish" data-about>How it works</button></p>
+      <p class="fine"><a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.6.2</a> · Data: EPA eGRID2023 (12,612 plants and grid-region fuel mixes, 2023) and EPA Power Profiler (ZIP to power company). <button class="linkish" data-about>How it works</button></p>
     </div>
   </div>
 </div>
 
 <div id="app" class="screen" hidden>
   <header class="win topbar">
-    <b class="brand">Voltopolis <small class="ver" data-version>v0.6.1</small></b>
+    <b class="brand">Voltopolis <small class="ver" data-version>v0.6.2</small></b>
     <button class="btn" id="zipBtn"><span class="num" id="zipLbl"></span><span id="cityLbl"></span></button>
     <button class="btn" id="rvBtn" aria-pressed="false" title="See the whole country by grid region"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg><span>Regions</span></button>
     <span class="spacer"></span>
@@ -155,7 +155,7 @@
       <p><b>Map.</b> The dashed line is EPA's representational outline of your grid region. State lines come from the US Census, Canada/Mexico and lakes from Natural Earth. Mountains, deserts and farmland are hand-drawn for looks, not elevation data. Plants are placed at their real coordinates; crowded ones are nudged apart or merged into a "+N" cluster so nothing overlaps. The map covers the whole lower 48 (Alaska, Hawaii and Puerto Rico each get their own), and the <b>Regions</b> button (or zooming all the way out) colors every grid region by its biggest source. Regions mode stays on as you zoom in, until you tap Regions again or pick a plant.</p>
       <p><b>Links.</b> Each plant links to a satellite view and to Google Maps, to its official record in EIA's Electricity Data Browser (by EIA plant ID), and to Wikipedia and web searches by name. There's no national list of plant websites, so the website link is a search.</p>
       <p><b>ZIP codes</b> are matched to their center point (zipcodes package, US Census data).</p>
-      <p class="fine">Voltopolis <a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.6.1</a> (what's new) · <a href="https://github.com/link9624/voltopolis" target="_blank" rel="noopener">Source on GitHub</a> · Built with Claude. Sprites are original pixel art.</p>
+      <p class="fine">Voltopolis <a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.6.2</a> (what's new) · <a href="https://github.com/link9624/voltopolis" target="_blank" rel="noopener">Source on GitHub</a> · Built with Claude. Sprites are original pixel art.</p>
     </div>
   </div>
 </div>
@@ -174,7 +174,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="topojson-client.min.js"></script>
-<script src="terrain.js?v=0.6.1"></script>
-<script src="app.js?v=0.6.1"></script>
+<script src="terrain.js?v=0.6.2"></script>
+<script src="app.js?v=0.6.2"></script>
 </body>
 </html>

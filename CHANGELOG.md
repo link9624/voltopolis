@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.6.2 — 2026-11-27
+
+- **Fuel filters are exact.** Plants that overlap at a zoom level merge into one sprite with a "+N" count. Before, a merged sprite stayed lit if any plant in it matched the filter, so a wind farm could show under "natural gas". Now matching plants are placed first and only merge with each other, so every lit sprite is the fuel you picked. Checked across 5 ZIPs, phone and desktop, every filter and several zoom levels.
+- **"At this spot" list in plant details.** When other plants share the same sprite, you see how many and what types (with sprites), then a row per plant: name, type, size in MW, and its share of your ZIP's power (or "imported", "not your supply", "storage"). Every type gets at least one row. If the plant you picked is hidden under another sprite, it says which one the map shows.
+
 ## 0.6.1 — 2026-11-27
 
 - **Regions is now a mode that stays on.** Tap Regions (or zoom all the way out) and the map shades every grid region. It stays that way as you zoom in, using the full-detail terrain, until you tap Regions again, pick a plant, or use "Zoom in on this region". Turning it off returns to plants where you are, or near home if you were looking at the whole country. A new ZIP always starts on plants.
