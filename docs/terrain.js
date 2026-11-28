@@ -24,6 +24,18 @@
     water: ['#10294d', '#183d6e', '#21538f', '#2f6faf', '#4f93cc', '#8cc6ea', '#d8f0ff'],
     sand: ['#d9c98f'], line: ['#fff4c2', '#e7dfb4', '#1f2e18'], city: ['#e6e8ec', '#a9adb8', '#6c7180']
   });
+  // the softer, SimCity-flavored palette (dark -> light)
+  const T = P({
+    grass: ['#2c5527', '#3a6a31', '#487e3a', '#579146', '#6ba557'], pine: ['#2d5229', '#3b6633', '#4a7a3c', '#5a8d47', '#6fa156'],
+    plains: ['#4d6531', '#5d783a', '#6d8a44', '#7f9b4f', '#93ad5e'], dry: ['#5b6a3c', '#6b7b46', '#7c8b52', '#8e9c5f', '#a2ad70'],
+    steppe: ['#5e6a4c', '#6f7c5a', '#818e69', '#94a07a', '#a9b38e'], desert: ['#8f7552', '#a28661', '#b49871', '#c4a983', '#d3bb98'],
+    chap: ['#4f5f35', '#617241', '#73854e', '#87985d', '#9cab70'], swamp: ['#2d5836', '#3a6a41', '#477d4c', '#558f58', '#68a368'],
+    tundra: ['#566553', '#687865', '#7c8b78', '#919f8c', '#a9b5a4'], pnw: ['#284b2c', '#335d37', '#3f7042', '#4c834e', '#5e965d'],
+    rock: ['#4a453f', '#5e584f', '#746c61', '#8a8174', '#a2988a'], snow: ['#9aaabd', '#b8c5d4', '#d3dde7', '#e9eef3', '#fbfcfd'],
+    fields: ['#517a35', '#5b843b', '#4b7332', '#66903f', '#578038', '#8f9653', '#9a9e5b', '#857a54'],
+    tf: ['#1c3a1d', '#2c5529', '#467a3c'], tp: ['#183824', '#265036', '#3c6e49'], tw: ['#132f1b', '#1f4427', '#33653b'], ts: ['#1d4124', '#2c5a32', '#447c47'], tc: ['#3a4a28', '#4d6034', '#6a7f48'],
+    shrub: ['#7d7550']
+  }); T.shrub = T.shrub[0];
   // rough lon/lat polygons (hand-drawn) for terrain character
   const MTN = [
     { k: 'app', ridge: 'diag', snow: false, amp: 0.8, p: [[-86, 34.2], [-84.5, 34.5], [-83, 35.2], [-81, 36.2], [-79.5, 37.3], [-78.3, 38.7], [-77.3, 40], [-76, 41.2], [-74.5, 42], [-73.6, 43.5], [-72, 44.4], [-70.6, 45.1], [-69, 46], [-68.6, 47], [-70.5, 47], [-71.8, 46.2], [-73.5, 45], [-75, 44.6], [-75.8, 43], [-77.6, 42], [-79.5, 41.6], [-80.6, 40.3], [-81.6, 38.8], [-82.6, 37.6], [-84, 36.6], [-85.2, 35.3]] },
@@ -93,67 +105,96 @@
     // biome + mountain rasters
     const NAMES = ['forest', 'pine', 'pnw', 'prairie', 'steppe', 'desert', 'swamp', 'tundra', 'crops', 'chap'];
     const bio = new Uint8Array(W * MH), mtn = new Int8Array(W * MH).fill(-1);
-    for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const [lo, la] = pr.inv(x + 0.5, y + 0.5); bio[y * W + x] = NAMES.indexOf(biomeAt(lo, la)); }
+    for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const [lo, la] = pr.inv(x + 0.5, y + 0.5), jx = (vn(lo * 0.9 + 50, la * 0.9) * 0.65 + vn(lo * 2.7, la * 2.7 + 9) * 0.35 - 0.5) * 3.2, jy = (vn(lo * 0.9, la * 0.9 + 70) - 0.5) * 1.6; bio[y * W + x] = NAMES.indexOf(biomeAt(lo + jx, la + jy)); }
     BIOME_POLYS.forEach(bp => { if (inView(bp.p)) fillPolys(bio, W, MH, proj([bp.p.concat([bp.p[0]])]), NAMES.indexOf(bp.b)); });
-    { const b2 = new Uint8Array(W * MH); for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const X = Math.min(W - 1, Math.max(0, Math.round(x + (vn(x / 13, y / 13) - 0.5) * 26))), Y = Math.min(MH - 1, Math.max(0, Math.round(y + (vn(x / 13 + 40, y / 13 + 40) - 0.5) * 18))); b2[y * W + x] = bio[Y * W + X]; } bio.set(b2); }
+    { const q0 = 64 / v.K, b2 = new Uint8Array(W * MH); for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const X = Math.min(W - 1, Math.max(0, Math.round(x + (vn(x * q0 / 13, y * q0 / 13) - 0.5) * 26 / q0))), Y = Math.min(MH - 1, Math.max(0, Math.round(y + (vn(x * q0 / 13 + 40, y * q0 / 13 + 40) - 0.5) * 18 / q0))); b2[y * W + x] = bio[Y * W + X]; } bio.set(b2); }
     MTN.forEach((m, mi) => { if (inView(m.p)) fillPolys(mtn, W, MH, proj([m.p.concat([m.p[0]])]), mi); });
-    // distance inside mountain masks (for soft, ragged edges)
-    const md = new Int8Array(W * MH); { let qq = []; for (let i = 0; i < W * MH; i++) { if (mtn[i] < 0) md[i] = 0; else { md[i] = 12; } }
-      for (let i = 0; i < W * MH; i++) if (md[i] === 0) qq.push(i);
-      for (let d = 1; d <= 11; d++) { const nq = []; for (const i of qq) { const x = i % W, y = (i / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= MH) continue; const j = Y * W + X; if (md[j] > d) { md[j] = d; nq.push(j); } } } qq = nq; } }
+    // ---------- elevation: soft mountain masks + ridged noise, gentle rolling ground elsewhere ----------
+    const p = 64 / v.K; // geography is designed at 64 px/degree; smaller maps sample it more coarsely
+    const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.03 + 17, y * 2.03 + 9) * 0.25 + vn(x * 4.1 + 3, y * 4.1 + 31) * 0.15 + vn(x * 8.3 + 11, y * 8.3 + 5) * 0.1;
+    const ridged = (x, y) => { let s = 0, a = 0.55, f = 1; for (let o = 0; o < 4; o++) { const n = 1 - Math.abs(vn(x * f + o * 13.7, y * f + o * 7.1) * 2 - 1); s += n * n * a; a *= 0.5; f *= 2.07; } return s; };
+    const R = Math.max(3, Math.round(30 / p));
+    const md = new Int16Array(W * MH); { let qq = []; for (let i = 0; i < W * MH; i++) { if (mtn[i] < 0) { md[i] = 0; qq.push(i); } else md[i] = R + 1; }
+      for (let d = 1; d <= R; d++) { const nq = []; for (const i of qq) { const x = i % W, y = (i / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= MH) continue; const j = Y * W + X; if (md[j] > d) { md[j] = d; nq.push(j); } } } qq = nq; } }
+    const Hh = new Float32Array(W * MH);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const i = y * W + x, gx = x * p, gy = y * p;
+      let h = 0.11 * (fbm(gx / 60, gy / 42) - 0.45); const mi = mtn[i];
+      if (mi >= 0) { const m = MTN[mi]; let t = Math.min(1, md[i] / R); t = Math.max(0, Math.min(1, t + (vn(gx / 11, gy / 11) - 0.5) * 0.5 * (1 - t))); t = t * t * (3 - 2 * t);
+        let r = ridged(gx / 34, gy / 26);
+        if (m.ridge === 'diag') { const u = gx * 0.42 + gy * 0.96, w = -gx * 0.96 + gy * 0.42; r = 0.45 * r + 0.55 * ridged(u / 70, w / 15); } // long NE-SW ridges
+        if (m.ridge === 'ns') r = 0.4 * r + 0.6 * ridged(gx / 13, gy / 55); // basin-and-range: short N-S ranges
+        h += m.amp * t * (0.18 + 0.9 * Math.pow(r, 1.25)); }
+      Hh[i] = h; }
     const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= MH) ? -2 : id[y * W + x];
     const dist = new Int16Array(W * MH).fill(99); let q = [];
     for (let i = 0; i < W * MH; i++) if (id[i] !== -1) { dist[i] = 0; q.push(i); }
     for (let d = 1; d <= 8; d++) { const nq = []; for (const i of q) { const x = i % W, y = (i / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= MH) continue; const j = Y * W + X; if (dist[j] > d) { dist[j] = d; nq.push(j); } } } q = nq; }
     const usStateName = si => statesFC.features[si].properties.name;
-    const elev = (x, y, m) => { const n = vn(x / 11, y / 6) * 0.55 + vn(x / 4, y / 2.5) * 0.25 + vn(x / 26, y / 14) * 0.5;
-      if (m.ridge === 'diag') return n * 0.45 + Math.pow(Math.abs(Math.sin((x * 0.5 + y * 1.15) * 0.5 + n * 2.2)), 0.6) * 0.8;
-      if (m.ridge === 'ns') return n * 0.5 + Math.pow(Math.abs(Math.sin(x * 0.42 + n * 2.6)), 0.7) * 0.7;
-      return n; };
-    function base(timeFrame) {
-      const img = new Uint8ClampedArray(W * H * 4);
-      const put = (x, y, c) => { const i = (y * W + x) * 4; img[i] = c[0]; img[i + 1] = c[1]; img[i + 2] = c[2]; img[i + 3] = 255; };
-      for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) {
-        const i = y * W + x, s = id[i], r = rnd(x, y), b = bayer(x, y); let c;
-        if (s === -1) { const d = dist[i], wv = C.water;
-          if (d === 1) c = ((x + y + timeFrame) % 3 === 0) ? wv[6] : wv[5]; else if (d <= 3) c = wv[4]; else if (d <= 6) c = b < 0.5 ? wv[3] : wv[4]; else c = b < 0.25 ? wv[2] : wv[3];
-          const w = (x + 3 * y + timeFrame * 4) % 23; if (d > 3 && (w === 0 || w === 1) && rnd((x / 6) | 0, y) < 0.35) c = wv[5];
-          put(x, y, c); continue; }
-        let mi = mtn[i];
-        if (mi >= 0) { const st = md[i] / 11 + (vn(x / 4, y / 4) - 0.5) * 0.7; if (st < 0.18) mi = -1; else if (st < 0.42 && b > (st - 0.18) / 0.24) mi = -1; }
-        if (mi >= 0) { const m = MTN[mi]; const fall = Math.min(1, md[i] / 9); const e0 = elev(x, y, m) * (0.55 + 0.45 * fall), sh = (e0 - elev(x + 1, y + 1, m) * (0.55 + 0.45 * fall)) * 9 * m.amp + (b - 0.5) * 0.35;
-          const hi = e0 * m.amp; const bn0 = NAMES[bio[i]];
-          let ramp = (bn0 === 'desert' || bn0 === 'steppe' || bn0 === 'chap') && !m.snow ? C.rock : C.mtn;
-          if (m.amp >= 1 && hi > 0.88) ramp = C.rock; if (m.snow && hi > 1.0) ramp = C.snow;
-          if (bn0 === 'desert' && !m.snow) ramp = C.desert;
-          c = sh > 0.75 ? ramp[4] : sh > 0.25 ? ramp[3] : sh < -0.75 ? ramp[0] : sh < -0.25 ? ramp[1] : ramp[2]; if (r < 0.03) c = ramp[0]; }
-        else { const bn = NAMES[bio[i]];
-          if (bn === 'crops') { const fx = Math.floor((x + Math.floor(y / 5) * 3) / 7), fy = Math.floor(y / 5); const k = Math.floor(rnd(fx, fy) * 8);
-            c = C.crops[k]; if ((x + Math.floor(y / 5) * 3) % 7 === 0 || y % 5 === 0) c = [Math.max(0, c[0] - 28), Math.max(0, c[1] - 24), Math.max(0, c[2] - 20)];
-            if ((y % 5 === 2) && (r < 0.3)) c = [Math.min(255, c[0] + 18), Math.min(255, c[1] + 18), Math.min(255, c[2] + 10)]; }
-          else { const ramp = C[bn]; const n = vn(x / 5, y / 3);
-            c = n > 0.66 ? ramp[3] : n < 0.33 ? ramp[1] : ramp[2]; if (b < 0.12) c = ramp[3]; if (r < 0.05) c = ramp[0]; if (r > 0.97) c = ramp[4];
-            if ((bn === 'forest' || bn === 'pine' || bn === 'pnw') && r > 0.86 && r < 0.9) { c = ramp[0]; }
-            if (bn === 'chap' && r > 0.9 && r < 0.95) c = [58, 86, 40];
-            if (bn === 'desert' && r > 0.993) c = [70, 110, 50]; } }
-        if (s === -3) c = [Math.round(c[0] * 0.62 + 40), Math.round(c[1] * 0.62 + 44), Math.round(c[2] * 0.62 + 44)];
-        if (at(x + 1, y) === -1 || at(x - 1, y) === -1 || at(x, y + 1) === -1 || at(x, y - 1) === -1) c = C.sand[0];
-        put(x, y, c);
+    // ---------- land colors (computed once; only the water animates) ----------
+    const RAMP = { forest: T.grass, pine: T.pine, pnw: T.pnw, prairie: T.plains, steppe: T.steppe, desert: T.desert, swamp: T.swamp, tundra: T.tundra, crops: T.grass, chap: T.chap };
+    const TREES = { forest: [T.tf, 0.43], pine: [T.tp, 0.45], pnw: [T.tw, 0.32], swamp: [T.ts, 0.56], chap: [T.tc, 0.66], tundra: [T.tw, 0.7] };
+    const ARID = { desert: 1, steppe: 1, chap: 1, prairie: 1 };
+    const land = new Uint8ClampedArray(W * H * 4), surf = new Uint8Array(W * MH); // surf: 0 ground, 1 rock, 2 snow
+    const put = (img, x, y, c) => { const i = (y * W + x) * 4; img[i] = c[0]; img[i + 1] = c[1]; img[i + 2] = c[2]; img[i + 3] = 255; };
+    const shadeAt = (x, y) => { const xl = Math.max(0, x - 1), xr = Math.min(W - 1, x + 1), yu = Math.max(0, y - 1), yd = Math.min(MH - 1, y + 1);
+      return 0.5 + ((Hh[y * W + xl] - Hh[y * W + xr]) + (Hh[yu * W + x] - Hh[yd * W + x]) * 1.2) * 7.5 / p; };
+    const pick = (ramp, L) => ramp[Math.max(0, Math.min(ramp.length - 1, Math.round(L)))];
+    const fw = Math.max(3, Math.round(16 / p)), fh = Math.max(2, Math.round(10 / p));
+    for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, s = id[i]; if (s === -1) continue;
+      const gx = x * p, gy = y * p, b = bayer(x, y), r = rnd(x, y), bn = NAMES[bio[i]], h = Hh[i], sh = shadeAt(x, y), lat = v.lat0 - (y - MH / 2) / (v.K * v.TILT);
+      let c, L = sh * 4 + (b - 0.5) * 0.9;
+      const mi = mtn[i], m = mi >= 0 ? MTN[mi] : null;
+      const snowLine = m && m.snow ? 0.86 + (40 - lat) * 0.012 : 99, rockLine = m ? (m.ridge === 'diag' || !m.snow && !ARID[bn] ? 99 : bn === 'desert' ? 0.3 : m.snow ? 0.66 : 0.42) : 99;
+      if (h > snowLine + (b - 0.5) * 0.08) { c = pick(T.snow, L + 0.6); surf[i] = 2; }
+      else if (h > rockLine + (b - 0.5) * 0.1) { c = pick(T.rock, L); surf[i] = 1; }
+      else if (m && h > 0.16 && bn !== 'desert' && bn !== 'tundra') { c = pick(bn === 'pnw' ? T.pnw : T.pine, L + (vn(gx / 9, gy / 6) - 0.5) * 0.8); } // forested slopes
+      else if (bn === 'crops' && !m) { // farmland: big soft fields, mostly green, a few wheat and plowed ones
+        const fy = Math.floor(y / fh), fx = Math.floor((x + Math.floor(rnd(fy, 5) * fw)) / fw), k = rnd(fx * 7 + 3, fy * 13 + 1);
+        const f = T.fields[k < 0.7 ? Math.floor(k / 0.7 * 5) : k < 0.88 ? 5 + (k > 0.8 ? 1 : 0) : 7];
+        const tone = (sh - 0.5) * 0.45 + (vn(gx / 9, gy / 6) - 0.5) * 0.06 + (r < 0.04 ? -0.04 : 0); c = [f[0] * (1 + tone), f[1] * (1 + tone), f[2] * (1 + tone)];
+      } else {
+        let ramp = RAMP[bn] || T.grass;
+        if (bn === 'prairie') { const lon = v.lon0 + (x - W / 2) / (Math.cos(v.lat0 * Math.PI / 180) * v.K); if (b < Math.max(0, Math.min(1, (-98 - lon) / 5)) * 0.85) ramp = T.dry; }
+        L += (vn(gx / 9, gy / 6) - 0.5) * 1.1 + (vn(gx / 40, gy / 30) - 0.5) * 0.8; c = pick(ramp, L);
+        if (r < 0.035) c = ramp[Math.max(0, Math.round(L) - 1)] || ramp[0]; else if (r > 0.975) c = ramp[Math.min(4, Math.round(L) + 1)] || ramp[4]; // grass speckle
+        if ((bn === 'desert' || bn === 'steppe' || bn === 'chap') && r > 0.982) c = bn === 'desert' ? T.shrub : T.tc[1]; // shrubs
+        const tr = TREES[bn]; // forests: darker canopy tint here, individual trees stamped below on big maps
+        if (tr && v.K < 30 && fbm(gx / 26, gy / 26) > tr[1] && r > 0.2) c = pick(tr[0], L * 0.6);
       }
-      // borders: state lines (US-US) cream; national border dark-cream dashed
-      for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const s = id[y * W + x]; if (s < 0 && s !== -3) continue; const e = at(x + 1, y), d = at(x, y + 1);
-        const diff = (e >= 0 || e === -3) && e !== s || (d >= 0 || d === -3) && d !== s; if (!diff) continue;
-        const national = s === -3 || e === -3 || d === -3;
-        if (national) { if ((x + y) % 3 !== 2) put(x, y, [212, 120, 90]); } else put(x, y, C.line[0]);
-        if (at(x, y + 1) !== -1 && y + 1 < MH) put(x, y + 1, C.line[2]); }
-      // slab
-      for (let x = 0; x < W; x++) for (let k = 0; k < SLAB; k++) { const y = MH + k, above = at(x, MH - 1), water = above === -1; let c;
-        if (water) c = k < 6 ? (k < 1 ? C.water[3] : (x + k) % 2 ? C.water[1] : C.water[2]) : [42, 34, 48];
-        else c = k === 0 ? [63, 115, 48] : k < 3 ? [127, 98, 70] : k < 6 ? (rnd(x, k) < 0.2 ? [162, 130, 93] : [93, 70, 50]) : k < 9 ? (rnd(x, k) < 0.25 ? [87, 88, 102] : [52, 50, 63]) : [26, 20, 32];
-        if (k === SLAB - 1) c = [26, 20, 32]; put(x, y, c); }
+      put(land, x, y, c);
+    }
+    // trees, SimCity-style: little 3x4 sprites on a jittered grid where the forest density is high enough
+    if (v.K >= 30) for (let y0 = 0; y0 < MH - 4; y0 += 3) for (let x0 = 0; x0 < W - 3; x0 += 3) {
+      const ox = Math.floor(rnd(x0, y0 + 99) * 2), oy = Math.floor(rnd(y0, x0 + 77) * 2), x = x0 + ox, y = y0 + oy, i = y * W + x;
+      if (id[i] === -1 || surf[i]) continue; const mi = mtn[i], bn0 = NAMES[bio[i]], bn = mi >= 0 && Hh[i] > 0.16 && bn0 !== 'desert' && bn0 !== 'tundra' ? (bn0 === 'pnw' ? 'pnw' : 'pine') : bn0, tr = TREES[bn]; if (!tr) continue;
+      if (fbm(x * p / 26, y * p / 26) < tr[1] || rnd(x * 3, y * 5) < 0.18) continue;
+      const sh = shadeAt(x, y), tc = tr[0], dk = sh < 0.42 ? 1 : 0, hi = tc[Math.min(2, 2 - dk)], mid = tc[1 - (dk && 1 ? 0 : 0)], lo = tc[0];
+      const pts = [[1, 0, hi], [0, 1, hi], [1, 1, mid], [2, 1, mid], [0, 2, mid], [1, 2, dk ? lo : mid], [2, 2, lo], [1, 3, lo]];
+      for (const [dx, dy, col] of pts) { const X = x + dx, Y = y + dy; if (X < W && Y < MH && id[Y * W + X] !== -1 && !surf[Y * W + X]) put(land, X, Y, col); }
+    }
+    // Canada/Mexico faded, beaches, borders
+    for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const i = y * W + x, s = id[i]; if (s === -1) continue; const o = i * 4;
+      if (s === -3) { land[o] = land[o] * 0.6 + 46; land[o + 1] = land[o + 1] * 0.6 + 50; land[o + 2] = land[o + 2] * 0.6 + 48; }
+      if (at(x + 1, y) === -1 || at(x - 1, y) === -1 || at(x, y + 1) === -1 || at(x, y - 1) === -1) put(land, x, y, (x + y) % 5 ? C.sand[0] : [224, 214, 168]); }
+    for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const s = id[y * W + x]; if (s < 0 && s !== -3) continue; const e = at(x + 1, y), d = at(x, y + 1);
+      const diff = (e >= 0 || e === -3) && e !== s || (d >= 0 || d === -3) && d !== s; if (!diff) continue;
+      const national = s === -3 || e === -3 || d === -3;
+      if (national) { if ((x + y) % 3 !== 2) put(land, x, y, [212, 120, 90]); } else put(land, x, y, C.line[0]);
+      if (at(x, y + 1) !== -1 && y + 1 < MH) { const j = ((y + 1) * W + x) * 4; land[j] *= 0.55; land[j + 1] *= 0.55; land[j + 2] *= 0.55; } }
+    // slab under the map edge
+    for (let x = 0; x < W; x++) for (let k = 0; k < SLAB; k++) { const y = MH + k, water = at(x, MH - 1) === -1; let c;
+      if (water) c = k < 6 ? (k < 1 ? C.water[3] : (x + k) % 2 ? C.water[1] : C.water[2]) : [42, 34, 48];
+      else c = k === 0 ? [63, 115, 48] : k < 3 ? [127, 98, 70] : k < 6 ? (rnd(x, k) < 0.2 ? [162, 130, 93] : [93, 70, 50]) : k < 9 ? (rnd(x, k) < 0.25 ? [87, 88, 102] : [52, 50, 63]) : [26, 20, 32];
+      if (k === SLAB - 1) c = [26, 20, 32]; put(land, x, y, c); }
+    function base(timeFrame) { // water only changes between frames
+      const img = new Uint8ClampedArray(land);
+      for (let y = 0; y < MH; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (id[i] !== -1) continue; const d = dist[i], wv = C.water, b = bayer(x, y); let c;
+        if (d === 1) c = ((x + y + timeFrame) % 3 === 0) ? wv[6] : wv[5]; else if (d <= 3) c = wv[4]; else if (d <= 6) c = b < 0.5 ? wv[3] : wv[4]; else c = b < 0.25 ? wv[2] : wv[3];
+        const w = (x + 3 * y + timeFrame * 4) % 23; if (d > 3 && (w === 0 || w === 1) && rnd((x / 6) | 0, y) < 0.35) c = wv[5];
+        put(img, x, y, c); }
       return img;
     }
-    // cities as little pixel blocks
     const frames = [0, 1, 2].map(base);
     const cityPx = [];
     CITIES.forEach(([n, la, lo, tier]) => { const [cx, cy] = pr.fwd(lo, la); if (cx < 4 || cy < 4 || cx > W - 4 || cy > MH - 4) return; cityPx.push({ n, x: cx, y: cy, tier });

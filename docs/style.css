@@ -115,13 +115,7 @@ main { flex: 1 1 auto; min-height: 0; display: flex; gap: 10px; }
 .tkey { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .tkey span { display: flex; align-items: center; gap: 8px; }
 .sw { flex: none; width: 22px; height: 16px; border: 1px solid var(--ink); display: inline-block; }
-.t-mtn { background: repeating-linear-gradient(155deg, #3d4f33 0 3px, #8ea06c 3px 5px, #536843 5px 8px); }
-.t-peak { background: radial-gradient(circle at 60% 35%, #fff 0 3px, transparent 4px), radial-gradient(circle at 30% 65%, #6d8455 0 4px, transparent 5px), #3d4f33; }
-.t-forest { background: radial-gradient(#1f4220 1px, transparent 1.5px) 0 0 / 4px 4px, #3a7133; }
-.t-crops { background: conic-gradient(#9db04a 25%, #c2b45a 0 50%, #5e8a32 0 75%, #a58250 0) 0 0 / 11px 8px; }
-.t-prairie { background: #a09846; } .t-steppe { background: #9a9066; } .t-desert { background: #cf9a5c; }
 .swimg { width: 22px; height: 34px; image-rendering: pixelated; flex: none; }
-.t-foreign { background: #6f8268; } .t-city { background: repeating-linear-gradient(90deg, #e6e8ec 0 2px, #6c7180 2px 3px, #3a7133 3px 5px); }
 .tog { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; cursor: pointer; }
 .tog input { width: 20px; height: 20px; accent-color: #1f4d46; }
 .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; font-size: 13px; }
@@ -235,3 +229,15 @@ a.ver { color: inherit; }
 .chart { padding: 8px; }
 .fbnote { margin-top: 6px; font-size: 13px; padding: 4px 6px; background: #fff1c2; border: 1px solid #d9a400; }
 #tabCost > *, #tabMix > * { flex: none; }
+
+/* terrain key: real crops of the map (docs/terrain/key.png, made by tools/tiles.py) */
+.tkey .sw { background-image: url(terrain/key.png); background-size: 216px 16px; image-rendering: pixelated; }
+.t-mtn { background-position: -0px 0; }
+.t-peak { background-position: -24px 0; }
+.t-forest { background-position: -48px 0; }
+.t-crops { background-position: -72px 0; }
+.t-prairie { background-position: -96px 0; }
+.t-steppe { background-position: -120px 0; }
+.t-desert { background-position: -144px 0; }
+.t-swamp { background-position: -168px 0; }
+.t-foreign { background-position: -192px 0; }

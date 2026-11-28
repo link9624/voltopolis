@@ -2,6 +2,19 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.5.0 — 2026-11-27
+
+- **New terrain, closer to SimCity.** Mostly green land with gentle shading instead of loud color blocks:
+  - Mountains are real hillshaded relief (light from the northwest) with forested slopes, grey rock higher up and snow only on the peaks. The striped Appalachians are now wooded ridges.
+  - Forests are drawn as little pixel trees.
+  - Farmland is large, soft fields, mostly green with some wheat and plowed ones, instead of a busy patchwork.
+  - The plains are olive green, drying gradually to the west, instead of a big yellow band.
+  - Desert is a muted sand with scattered shrubs.
+  - Biome edges wander naturally instead of following straight lines.
+- The Layers terrain key now shows real crops of the map.
+- **Spot checks:** `tools/spotcheck.py` opens 22 ZIPs across the country (every grid region plus Alaska, Hawaii, Puerto Rico and the no-price cases) at desktop and phone sizes. It checks for JS errors, plants and the YOU marker, mix totals, overlapping labels, believable prices and the region view, and saves screenshots and contact sheets. All 44 runs pass.
+- Detroit (ZIPs listed under the old city utility) now uses DTE's price.
+
 ## 0.4.1 — 2026-11-27
 
 - When there's no price for your power company (or you chose "Mine isn't listed"), the cost tab now says so right under the bill estimate and lists your company as "no price on file" in the comparison, instead of only in the fine print.

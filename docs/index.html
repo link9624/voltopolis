@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
-<meta name="app-version" content="0.4.1">
+<meta name="app-version" content="0.5.0">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Voltopolis — where your power comes from</title>
 <meta name="description" content="Enter a US ZIP code and see the power plants that feed your home, as a retro pixel-art map.">
 <link rel="preload" href="fonts/pixelify-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/vt323-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=0.4.1">
+<link rel="stylesheet" href="style.css?v=0.5.0">
 <link rel="icon" href="sprites/nuclear.gif">
 </head>
 <body>
@@ -42,14 +42,14 @@
         <button class="btn" data-zip="10001">New York</button>
         <button class="btn" data-zip="98101">Seattle</button>
       </div>
-      <p class="fine"><a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.4.1</a> · Data: EPA eGRID2023 (12,612 plants and grid-region fuel mixes, 2023) and EPA Power Profiler (ZIP to power company). <button class="linkish" data-about>How it works</button></p>
+      <p class="fine"><a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.5.0</a> · Data: EPA eGRID2023 (12,612 plants and grid-region fuel mixes, 2023) and EPA Power Profiler (ZIP to power company). <button class="linkish" data-about>How it works</button></p>
     </div>
   </div>
 </div>
 
 <div id="app" class="screen" hidden>
   <header class="win topbar">
-    <b class="brand">Voltopolis <small class="ver" data-version>v0.4.1</small></b>
+    <b class="brand">Voltopolis <small class="ver" data-version>v0.5.0</small></b>
     <button class="btn" id="zipBtn"><span class="num" id="zipLbl"></span><span id="cityLbl"></span></button>
     <span class="spacer"></span>
     <button class="btn" id="shareBtn">Share</button>
@@ -86,13 +86,14 @@
           <div id="legend" class="legend"></div>
           <h3>Terrain key</h3>
           <div class="tkey">
-            <span><i class="sw t-mtn"></i>Striped ridges: Appalachian Mountains</span>
-            <span><i class="sw t-peak"></i>Bumpy, white tips: high mountains</span>
-            <span><i class="sw t-forest"></i>Speckled green: forest</span>
-            <span><i class="sw t-crops"></i>Patchwork: farmland</span>
-            <span><i class="sw t-prairie"></i>Golden: prairie and grassland</span>
-            <span><i class="sw t-steppe"></i>Tan: dry scrub</span>
-            <span><i class="sw t-desert"></i>Orange: desert</span>
+            <span><i class="sw t-mtn"></i>Wooded ridges: Appalachians and older hills</span>
+            <span><i class="sw t-peak"></i>Grey rock and snow: high peaks</span>
+            <span><i class="sw t-forest"></i>Little trees: forest</span>
+            <span><i class="sw t-crops"></i>Soft green and tan squares: farmland</span>
+            <span><i class="sw t-prairie"></i>Olive green: prairie and grassland</span>
+            <span><i class="sw t-steppe"></i>Grey-green: dry sagebrush country</span>
+            <span><i class="sw t-desert"></i>Sand: desert</span>
+            <span><i class="sw t-swamp"></i>Lush green: subtropical lowlands</span>
             <span><i class="sw t-foreign"></i>Faded: Canada and Mexico</span>
             <span><img src="sprites/still/metro.png" alt="" class="swimg">City skyline: major city</span>
             <span><img src="sprites/still/town.png" alt="" class="swimg">Small town: smaller city</span>
@@ -148,7 +149,7 @@
       <p><b>Map.</b> The dashed line is EPA's representational outline of your grid region. State lines come from the US Census, Canada/Mexico and lakes from Natural Earth. Mountains, deserts and farmland are hand-drawn for looks, not elevation data. Plants are placed at their real coordinates; crowded ones are nudged apart or merged into a "+N" cluster so nothing overlaps. The map covers the whole lower 48 (Alaska, Hawaii and Puerto Rico each get their own), and zooming all the way out shows every grid region colored by its biggest source.</p>
       <p><b>Links.</b> Each plant links to a satellite view and to Google Maps, to its official record in EIA's Electricity Data Browser (by EIA plant ID), and to Wikipedia and web searches by name. There's no national list of plant websites, so the website link is a search.</p>
       <p><b>ZIP codes</b> are matched to their center point (zipcodes package, US Census data).</p>
-      <p class="fine">Voltopolis <a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.4.1</a> (what's new) · <a href="https://github.com/link9624/voltopolis" target="_blank" rel="noopener">Source on GitHub</a> · Built with Claude. Sprites are original pixel art.</p>
+      <p class="fine">Voltopolis <a class="ver" data-version href="https://github.com/link9624/voltopolis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.5.0</a> (what's new) · <a href="https://github.com/link9624/voltopolis" target="_blank" rel="noopener">Source on GitHub</a> · Built with Claude. Sprites are original pixel art.</p>
     </div>
   </div>
 </div>
@@ -167,7 +168,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="topojson-client.min.js"></script>
-<script src="terrain.js?v=0.4.1"></script>
-<script src="app.js?v=0.4.1"></script>
+<script src="terrain.js?v=0.5.0"></script>
+<script src="app.js?v=0.5.0"></script>
 </body>
 </html>

@@ -54,7 +54,7 @@ CPI_TTM = round(sum(CPI_TTM_MONTHS) / len(CPI_TTM_MONTHS), 3)
 CPI_PREV_MONTHS = [315.664, 315.493, 315.605, 317.671, 319.082, 319.799, 320.795, 321.465, 322.561, 323.048, 323.976, 324.8]  # Oct 2024 - Sep 2025
 CPI_PREV = round(sum(CPI_PREV_MONTHS) / 12, 3)
 # utilities that merged or changed EIA ids since Power Profiler's ZIP list
-ALIAS = {7801: 6452, 20455: 54913, 1461189: 56697, 1031: 14006}
+ALIAS = {7801: 6452, 20455: 54913, 1461189: 56697, 1031: 14006, 5107: 5109}  # 5107: Detroit's city utility handed its customers to DTE
 json.dump({'asof': ASOF, 'ttm': 'Oct 2025 – Sep 2026', 'years': YEARS, 'utilYear': 2024, 'alias': ALIAS, 'states': states, 'util': util,
            'cpi': [CPI[y] for y in YEARS], 'cpiTtm': CPI_TTM, 'cpiPrev': CPI_PREV, 'cpiSource': 'BLS CPI-U all items (CUUR0000SA0)',
            'source': 'EIA-861M (state residential revenue, sales and customers, through Sep 2026); NREL/OpenEI utility rates by ZIP from EIA-861 (2024)'},

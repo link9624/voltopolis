@@ -58,6 +58,24 @@ Any other static host works too (Netlify, Cloudflare Pages, Vercel): publish the
 - **Prices:** state and U.S. residential averages from [EIA-861M](https://www.eia.gov/electricity/data/eia861m/) (monthly, 2010 – Sep 2026); utility residential averages from EIA-861 2024 as compiled by NREL ([OpenEI, CC BY 4.0](https://data.openei.org/submissions/8563)); inflation adjustment with BLS CPI-U. Averages are total residential revenue divided by kWh sold, so individual rate plans differ.
 - **ZIP centroids:** the [zipcodes](https://github.com/davglass/zipcodes) npm package.
 
+## Testing
+
+`tools/spotcheck.py` runs the app in headless Chrome for 22 ZIPs across the country, at desktop and phone sizes. It checks:
+
+- no JavaScript errors
+- plants and the YOU marker are drawn
+- the mix adds up to about 100%
+- no labels overlap
+- the bill and price are believable
+- the region view works
+
+Screenshots, contact sheets and `report.json` go to `tools/out/spotcheck/`:
+
+```sh
+pip install playwright pillow && python3 -m playwright install chromium
+cd tools && python3 spotcheck.py            # or: python3 spotcheck.py 20120 80202
+```
+
 ## Versions and releases
 
 The current version is set in one place, the `<meta name="app-version">` tag in `docs/index.html`, and shows on the start screen, in the top bar and in the About box. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
