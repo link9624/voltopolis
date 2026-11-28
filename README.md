@@ -54,6 +54,18 @@ Any other static host works too (Netlify, Cloudflare Pages, Vercel): publish the
 - **Map:** state lines from US Census via [us-atlas](https://github.com/topojson/us-atlas). Canada, Mexico and lakes from [Natural Earth](https://www.naturalearthdata.com/) via world-atlas and @geo-maps/earth-lakes-10m. The grid-region outline is EPA's representational subregion map. Mountains, deserts and farmland are hand-drawn for looks, not elevation or land-use data.
 - **ZIP centroids:** the [zipcodes](https://github.com/davglass/zipcodes) npm package.
 
+## Versions and releases
+
+The current version is set in one place, the `<meta name="app-version">` tag in `docs/index.html`, and shows on the start screen, in the top bar and in the About box. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+To release a new version (from `tools/`):
+
+```sh
+node bump-version.mjs 0.3.0      # updates the version and the ?v= cache-busting links in docs/index.html
+# add a "## 0.3.0" section to CHANGELOG.md, then:
+git commit -am "Release 0.3.0" && git tag v0.3.0 && git push --follow-tags
+```
+
 ## Updating the data
 
 Everything in `docs/data` and `docs/sprites` can be rebuilt from source. From `tools/`:

@@ -18,6 +18,9 @@ const GROUPS = { gas: { l: 'Natural gas', c: '#ff9f3f', sp: 'gas' }, coal: { l: 
 const LINE_COLOR = { gas: '#ff9f3f', coal: '#2a2730', nuclear: '#c4b0ff', hydro: '#7fc2ff', wind: '#5ff0dc', solar: '#ffd23f', oil: '#c0405c', other: '#8be07a' };
 
 const $ = s => document.querySelector(s);
+// version: set once in index.html (<meta name="app-version">), shown wherever [data-version] appears
+const VERSION = (document.querySelector('meta[name=app-version]') || {}).content || '';
+document.querySelectorAll('[data-version]').forEach(e => { e.textContent = 'v' + VERSION; });
 const el = (tag, attrs = {}, kids = []) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); } kids.forEach(k => e.append(k)); return e; };
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const hav = (a, b, c, d) => { const R = 3958.8, t = Math.PI / 180, dl = (c - a) * t, dn = (d - b) * t; const h = Math.sin(dl / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };

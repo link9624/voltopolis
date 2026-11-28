@@ -193,3 +193,7 @@ aside#side { flex: 0 0 340px; display: flex; flex-direction: column; gap: 10px; 
 }
 @media (prefers-reduced-motion: reduce) { aside#side .panel { animation: none; } #ov .flow { animation: none; } }
 #box.rv ~ #hint { top: 14px; }
+
+.brand .ver { font-size: 11px; font-weight: 400; opacity: 0.65; margin-left: 2px; }
+a.ver { color: inherit; }
+@media (max-width: 760px) { .brand .ver { display: none; } }
