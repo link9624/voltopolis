@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.3.0 — 2026-11-27
+
+- **Made elsewhere.** New estimate of how much of each region's 2023 power came in from neighboring regions, and from where, based on EIA's hourly grid data (EIA-930 demand, generation and metered flows between grid operators). Shown in your power mix, in every region's details, and as arrows in the region view. Alaska, Hawaii and Puerto Rico are marked as island grids.
+- **Three-way plant switch: My region / + Imports / All.** "+ Imports" (the new default) adds plants in the regions yours buys power from, with blue dashed name tags. "All" adds everything else in gray.
+- **Power company not listed?** Every ZIP now has a "Not your company?" button and a "Mine isn't listed" choice, for city, village and co-op utilities missing from EPA's ZIP list (for example Endicott Municipal Light in 13760).
+- Low-zoom "+N" badges now show only on your own region's clusters, to cut clutter.
+- New tools: `eia930_annual.py` (download and sum EIA-930 for a year) and `flows.py` (the import/export estimate); the 2023 summary is in `tools/data/`.
+
 ## 0.2.0 — 2026-11-27
 
 - **Whole-US map.** The map now covers the entire lower 48 at every zoom instead of a ~700-mile window around your ZIP. Alaska, Hawaii and Puerto Rico each get their own map. Terrain is pre-rendered into tiles that load as you pan, so phones stay fast.

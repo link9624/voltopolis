@@ -197,3 +197,14 @@ aside#side { flex: 0 0 340px; display: flex; flex-direction: column; gap: 10px; 
 .brand .ver { font-size: 11px; font-weight: 400; opacity: 0.65; margin-left: 2px; }
 a.ver { color: inherit; }
 @media (max-width: 760px) { .brand .ver { display: none; } }
+
+.plant.imp img { filter: saturate(0.8); }
+.tag.imp { background: #dcefff; border: 1px dashed #1d5f99; color: #0f3557; }
+.imph { display: flex; justify-content: space-between; align-items: baseline; }
+.big2 { font-size: 22px; }
+.improw { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 2px 6px; min-height: 30px; align-items: center; }
+.impl { gap: 4px; }
+#ov .iflow { animation: flow 1.2s linear infinite; stroke-dasharray: 10 6; --dash: 16px; }
+#ov .ipct { font: 700 12px "Pixelify Sans", sans-serif; fill: #fff; paint-order: stroke; stroke: #14130f; stroke-width: 3px; }
+.seg .btn { padding: 0 10px; }
+@media (max-width: 760px) { .seg .btn { padding: 0 8px; font-size: 12.5px; } }

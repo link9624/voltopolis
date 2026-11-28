@@ -5,8 +5,8 @@
 let W = 3067, MH = 1235, H = 1245;
 const BASE_LEVELS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4]; // plus a fit-to-screen region view below these
 const SCALE = { 0.5: 0.5, 0.75: 0.5, 1: 0.5, 1.5: 0.75, 2: 1, 2.5: 1, 3: 1, 3.5: 1.5, 4: 1.5 };
-const MAX_REG = 260, MAX_OTHER = 420, LINES = 12;
-const RSHORT = { AKGD: 'Alaska Railbelt', AKMS: 'Rural Alaska', AZNM: 'Southwest', CAMX: 'California', ERCT: 'Texas (ERCOT)', FRCC: 'Florida', HIMS: 'Maui, Hawaiʻi & Kauaʻi', HIOA: 'Oʻahu', MROE: 'East Wisconsin', MROW: 'Upper Midwest', NEWE: 'New England', NWPP: 'Northwest', NYCW: 'NYC & Westchester', NYLI: 'Long Island', NYUP: 'Upstate NY', PRMS: 'Puerto Rico', RFCE: 'Mid-Atlantic', RFCM: 'Michigan', RFCW: 'Ohio Valley', RMPA: 'Rockies', SPNO: 'Kansas & W. Missouri', SPSO: 'Southern Plains', SRMV: 'Mississippi Valley', SRMW: 'Missouri & Illinois', SRSO: 'Deep South', SRTV: 'Tennessee Valley', SRVC: 'Virginia & Carolinas' };
+const MAX_REG = 260, MAX_IMP = 200, MAX_OTHER = 420, LINES = 12, IMP_MIN = 0.005;
+const RSHORT = { CAN: 'Canada', MEX: 'Mexico', AKGD: 'Alaska Railbelt', AKMS: 'Rural Alaska', AZNM: 'Southwest', CAMX: 'California', ERCT: 'Texas (ERCOT)', FRCC: 'Florida', HIMS: 'Maui, Hawaiʻi & Kauaʻi', HIOA: 'Oʻahu', MROE: 'East Wisconsin', MROW: 'Upper Midwest', NEWE: 'New England', NWPP: 'Northwest', NYCW: 'NYC & Westchester', NYLI: 'Long Island', NYUP: 'Upstate NY', PRMS: 'Puerto Rico', RFCE: 'Mid-Atlantic', RFCM: 'Michigan', RFCW: 'Ohio Valley', RMPA: 'Rockies', SPNO: 'Kansas & W. Missouri', SPSO: 'Southern Plains', SRMV: 'Mississippi Valley', SRMW: 'Missouri & Illinois', SRSO: 'Deep South', SRTV: 'Tennessee Valley', SRVC: 'Virginia & Carolinas' };
 const FUELS = {
   gas: { l: 'Natural gas', c: '#ff9f3f', sp: 'gas' }, coal: { l: 'Coal', c: '#6e6259', sp: 'coal' }, nuclear: { l: 'Nuclear', c: '#9b7bea', sp: 'nuclear', wk: 'nuclear generating station' },
   hydro: { l: 'Hydro', c: '#3a8fd6', sp: 'hydro', wk: 'dam' }, wind: { l: 'Wind', c: '#22c3b0', sp: 'wind', wk: 'wind farm' }, solar: { l: 'Solar', c: '#f2c418', sp: 'solar', wk: 'solar farm' },
@@ -28,11 +28,11 @@ const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.a
 const phone = () => matchMedia('(max-width: 760px)').matches;
 
 // ---------- data ----------
-let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null, WORLDS = null; const ZIPS = {};
+let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null, WORLDS = null, FLOWS = null; const ZIPS = {};
 const loadJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
 const fontsReady = document.fonts ? Promise.all([document.fonts.load('700 16px "Pixelify Sans"'), document.fonts.load('600 14px "Pixelify Sans"'), document.fonts.load('16px VT323')]).catch(() => {}) : Promise.resolve();
-const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), loadJSON('data/worlds.json'), fontsReady]).then(([g, p, rg, u, b, w]) => {
-  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u; WORLDS = w;
+const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), loadJSON('data/worlds.json'), loadJSON('data/flows.json').catch(() => ({ regions: {} })), fontsReady]).then(([g, p, rg, u, b, w, fl]) => {
+  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u; WORLDS = w; FLOWS = fl;
   PLANTS = p.plants.map(([name, fuel, mw, lat, lon, gwh, owner, year, ri, eia, st], i) => ({ i, name, fuel, mw, lat, lon, gwh, owner, year, rg: p.regions[ri], eia, st }));
   PLANTS.source = p.source; return true; });
 async function lookupZip(z) { const d = z[0]; if (!ZIPS[d]) ZIPS[d] = await loadJSON('data/zips/' + d + '.json'); const r = ZIPS[d][z];
@@ -46,7 +46,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { 
 function nearestZip(lat, lon) { let best = null, bd = 1e9; for (const d of Object.keys(ZIPS)) for (const [z, r] of Object.entries(ZIPS[d])) { const dd = (r[0] - lat) ** 2 + ((r[1] - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (dd < bd) { bd = dd; best = { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3] }; } } return best; }
 
 // ---------- state ----------
-const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, selRegion: null, filter: null, lines: true, names: true, anim: true, showAll: store.get('vp-all') === '1', region: null, layouts: {}, frame: 0, lv: BASE_LEVELS };
+const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, selRegion: null, filter: null, lines: true, names: true, anim: true, scope: ['r', 'i', 'a'].includes(store.get('vp-scope')) ? store.get('vp-scope') : 'i', region: null, layouts: {}, frame: 0, lv: BASE_LEVELS };
 const MIXKEY = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' };
 const groupMix = R => { const m = {}; if (R) for (const [k, v] of Object.entries(R.mix)) { const g = MIXKEY[k] || 'other'; m[g] = (m[g] || 0) + v / 100; } return m; };
 const topGroup = R => Object.entries(groupMix(R)).sort((a, b) => b[1] - a[1])[0][0];
@@ -106,8 +106,8 @@ function openPlace(p, keep) {
   const prev = S.zoom, pref = phone() ? 1.5 : 2; computeLevels(); S.zoom = keep && S.lv.includes(prev) ? prev : S.lv.includes(pref) ? pref : (S.lv.find(l => l > pref) || S.lv[S.lv.length - 1]);
   // power company -> grid region
   const saved = store.get('gs-util-' + p.zip), us = p.utils;
-  let u = null; if (saved === 'unsure') u = null; else if (saved) u = us.find(x => String(x.id) === saved) || null;
-  S.utilUnsure = saved === 'unsure';
+  let u = null; if (saved === 'unsure' || saved === 'other') u = null; else if (saved) u = us.find(x => String(x.id) === saved) || null;
+  S.utilUnsure = saved === 'unsure'; S.utilOther = saved === 'other';
   applyUtil(u, true);
   closeSheets();
   requestAnimationFrame(() => centerOn(S.home[0], S.home[1]));
@@ -127,16 +127,23 @@ function applyUtil(u, first) {
   const top = inRegion.slice().sort((a, b) => b.gwh - a.gwh).slice(0, LINES), topSet = new Set(top.map(r => r.i));
   const allReg = S.near.filter(r => r.inRegion);
   const regCand = top.concat(allReg.filter(r => !topSet.has(r.i)).sort((a, b) => wt(b) - wt(a))).slice(0, MAX_REG);
-  const othCand = S.near.filter(r => !r.inRegion).sort((a, b) => wt(b) - wt(a)).slice(0, MAX_OTHER);
-  S.region = { inRegion, allReg, regCand, othCand, top, topIds: topSet, mix, code, R, home: S.home };
+  // regions this one imported from in 2023 (EIA-930 estimate); their plants count as "contributing"
+  const FL = (FLOWS.regions || {})[code] || null, impFrom = FL && FL.from ? FL.from.filter(([c, v]) => v >= IMP_MIN) : [], impSet = new Set(impFrom.map(([c]) => c));
+  S.near.forEach(r => { r.imp = !r.inRegion && impSet.has(r.rg); });
+  const impCand = S.near.filter(r => r.imp).sort((a, b) => wt(b) - wt(a)).slice(0, MAX_IMP);
+  const othCand = S.near.filter(r => !r.inRegion && !r.imp).sort((a, b) => wt(b) - wt(a)).slice(0, MAX_OTHER);
+  S.region = { inRegion, allReg, regCand, impCand, othCand, top, topIds: topSet, mix, code, R, FL, impFrom, impSet, home: S.home };
   S.layouts = {}; S.outline = null;
-  if (S.sel != null && !S.showAll && !(S.near.find(r => r.i === S.sel) || {}).inRegion) S.sel = null;
+  if (S.sel != null && !shown(S.near.find(r => r.i === S.sel))) S.sel = null;
   buildMix(); buildLegend(); render(); renderQuery();
 }
 clearInterval(S.wt); S.wt = setInterval(() => { if (!S.anim || document.hidden || !S.tiles) return; S.frame = (S.frame + 1) % 3; $('#tw').dataset.f = S.frame; }, 450);
-function setShowAll(v) { S.showAll = v; store.set('vp-all', v ? '1' : '0'); $('#tAll').checked = v;
-  document.querySelectorAll('#scope .btn').forEach(b => b.classList.toggle('on', (b.dataset.s === 'a') === v));
-  if (!v && S.sel != null && !(S.near.find(r => r.i === S.sel) || {}).inRegion) S.sel = null;
+// which plants a scope draws: r = your region, i = + regions you import from, a = everything
+const shown = p => !!p && (p.inRegion || (p.imp && S.scope !== 'r') || S.scope === 'a');
+const cat = p => p.inRegion ? 'in' : p.imp ? 'imp' : 'out';
+function setScope(v) { S.scope = v; store.set('vp-scope', v);
+  document.querySelectorAll('#scope .btn').forEach(b => b.classList.toggle('on', b.dataset.s === v));
+  if (S.sel != null && !shown(S.near && S.near.find(r => r.i === S.sel))) S.sel = null;
   if (S.region) { buildMix(); buildLegend(); render(); renderQuery(); } }
 
 // ---------- layout (collision-free, per zoom) ----------
@@ -150,7 +157,7 @@ function Grid(cs) { const m = new Map(), key = (x, y) => (x + 4096) * 65536 + (y
   return { add(b, it) { each(b, 0, k => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(it); }); },
     any(b, pad, test) { return each(b, pad, k => { const a = m.get(k); return !!a && a.some(test); }); } }; }
 function layout(z) {
-  const key = z + (phone() ? 'p' : 'd') + (S.showAll ? 'a' : 'r'); if (S.layouts[key]) return S.layouts[key];
+  const key = z + (phone() ? 'p' : 'd') + S.scope; if (S.layouts[key]) return S.layouts[key];
   const s = SCALE[z] || 0.5, showNames = s >= 0.75, tagFs = phone() ? 15 : 17, R = S.region, T = S.world, isMax = z === S.lv[S.lv.length - 1];
   const tagFont = tagFs + 'px VT323, monospace', states = [], cities = [];
   const stFs = Math.max(10, Math.min(20, Math.round(5 + z * 4))), full = z >= 1.5;
@@ -179,7 +186,7 @@ function layout(z) {
     const fn = (ax, ay) => boxOf(kind, ax, ay, label, tagFont, tagFs), isTop = R.topIds.has(p.i);
     let spot = find(fn, tx, ty, [[0, 0]].concat(near));
     // only cluster with plants on the same side of the region line, so gray and colored never mix
-    let nq = null, nd = 1e9; for (const q of placed) { if (!q.p || q.p.inRegion !== p.inRegion) continue; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } }
+    let nq = null, nd = 1e9; for (const q of placed) { if (!q.p || cat(q.p) !== cat(p)) continue; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } }
     const close = nq && nd < Math.max(sw * 2.4, 40);
     if (!spot && (isMax || (isTop && !close))) spot = find(fn, tx, ty, far); // at max zoom (and for top sources) look farther instead of merging
     if (spot) { put({ p, tx, ty, ...spot, members: [] }); return; }
@@ -190,7 +197,8 @@ function layout(z) {
   T.stateLabels.forEach(l => { const n = full ? l.n : l.a, x = l.x * z, y = l.y * z, w = measure(n, `700 ${stFs}px "Pixelify Sans", sans-serif`) + n.length * 2 + 6;
     const b = { x0: x - w / 2, x1: x + w / 2, y0: y - stFs / 2 - 2, y1: y + stFs / 2 + 2 }; if (hit(b, hb, 8) || gO.any(b, 4, o => hit(b, o, 4)) || gP.any(b, 4, q => q.city && hit(b, q.box, 4))) return; obst(b); states.push({ n, x, y, fs: stFs }); });
   R.regCand.forEach(placePlant); // biggest 12 come first in this list
-  if (S.showAll) R.othCand.forEach(placePlant);
+  if (S.scope !== 'r') R.impCand.forEach(placePlant);
+  if (S.scope === 'a') R.othCand.forEach(placePlant);
   tiers.filter(c => c.tier !== 1).forEach(placeCity);
   const out = { z, s, isMax, showNames, tagFs, states, cities, placed, hidden: new Map() };
   placed.forEach(q => q.members.forEach(m => out.hidden.set(m.i, q)));
@@ -247,19 +255,19 @@ function render() {
     const kind = q.home ? 'home' : FUELS[q.p.fuel].sp, w = 40 * s, h = 62 * s;
     const grp = q.home ? [] : [q.p].concat(q.members);
     const dim = S.filter && !q.home && !grp.some(m => MIXGROUP[m.fuel] === S.filter);
-    const out = !q.home && !grp.some(m => m.inRegion);
-    const name = q.home ? 'Your home' : q.p.name + (q.members.length ? ` and ${q.members.length} more` : '') + (q.p.inRegion ? '' : ' (outside your grid region, not part of your mix)');
-    const b = el('button', { class: 'plant' + (dim ? ' dim' : '') + (out ? ' out' : '') + (selRep === q ? ' sel' : ''), style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, 'aria-label': name, title: name },
+    const c = q.home ? 'in' : cat(q.p), out = c === 'out', imp = c === 'imp';
+    const name = q.home ? 'Your home' : q.p.name + (q.members.length ? ` and ${q.members.length} more` : '') + (imp ? ` (in the ${RSHORT[q.p.rg] || q.p.rg} region, which sends power to yours)` : out ? ' (outside your grid region, not part of your mix)' : '');
+    const b = el('button', { class: 'plant' + (dim ? ' dim' : '') + (out ? ' out' : '') + (imp ? ' imp' : '') + (selRep === q ? ' sel' : ''), style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, 'aria-label': name, title: name },
       [el('img', { src: S.anim ? `sprites/${kind}.gif` : `sprites/still/${kind}.png`, width: w, height: h, alt: '', draggable: 'false', style: `width:${w}px;height:${h}px` })]);
     if (!q.home) b.addEventListener('click', () => select(q.p.i)); else b.addEventListener('click', () => select(null));
     sp.push(b);
     if (q.home) tags.push(el('span', { class: 'you', text: 'YOU', style: `left:${q.ax}px;top:${q.ay - 21 * s}px;font-size:${phone() ? 11 : 13}px` }));
-    else if (L.showNames && S.names) tags.push(el('span', { class: 'tag' + (dim ? ' dim' : '') + (out ? ' out' : ''), text: shortName(q.p.name) + (q.members.length ? ' +' + q.members.length : ''), style: `left:${q.ax}px;top:${q.ay + 13 * s}px;font-size:${L.tagFs}px` }));
-    else if (q.members.length) tags.push(el('span', { class: 'badge', text: '+' + q.members.length, style: `left:${q.ax + 8 * s}px;top:${q.ay - 30 * s}px;font-size:${phone() ? 13 : 15}px` }));
+    else if (L.showNames && S.names) tags.push(el('span', { class: 'tag' + (dim ? ' dim' : '') + (out ? ' out' : '') + (imp ? ' imp' : ''), text: shortName(q.p.name) + (q.members.length ? ' +' + q.members.length : ''), style: `left:${q.ax}px;top:${q.ay + 13 * s}px;font-size:${L.tagFs}px` }));
+    else if (q.members.length && c === 'in') tags.push(el('span', { class: 'badge', text: '+' + q.members.length, style: `left:${q.ax + 8 * s}px;top:${q.ay - 30 * s}px;font-size:${phone() ? 13 : 15}px` }));
   });
   $('#sprites').replaceChildren(...sp); $('#tags').replaceChildren(...tags);
   // chips
-  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = !R.R ? 'Pinch to zoom · tap a plant' : S.showAll ? 'Gray plants are outside your grid region' : 'Dashed line: your grid region · zoom out for all regions'; }
+  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = !R.R ? 'Pinch to zoom · tap a plant' : S.scope === 'a' ? 'Gray plants are outside your grid region' : S.scope === 'i' && R.impFrom.length ? 'Blue-tagged plants: regions you import from' : 'Dashed line: your grid region · zoom out for all regions'; }
   document.querySelectorAll('.mixrow').forEach(r => r.classList.toggle('on', r.dataset.g === S.filter));
 }
 // ---------- region view (fully zoomed out) ----------
@@ -277,7 +285,18 @@ function renderRegions(z, sw, sh) {
     const tt = mk('title', {}); tt.textContent = (RSHORT[r.code] || r.R.name) + ': tap for its mix'; p.append(tt); p.addEventListener('click', () => selectRegion(r.code)); g.append(p); });
   if (mine) g.append(mk('path', { d: mine.d, fill: 'none', stroke: '#14130f', 'stroke-width': 5, opacity: 0.4, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }),
     mk('path', { d: mine.d, fill: 'none', stroke: '#ff6f59', 'stroke-width': 2.5, 'stroke-dasharray': '7 4', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }));
-  ov.setAttribute('width', sw); ov.setAttribute('height', sh); ov.setAttribute('viewBox', `0 0 ${sw} ${sh}`); ov.replaceChildren(g);
+  // arrows: where the focused region's imports come from (width ~ share)
+  const focus = list.find(r => r.code === (S.selRegion || S.rcode)), F = focus && (FLOWS.regions || {})[focus.code], arr = mk('g', { class: 'imparr' });
+  if (F && F.from) F.from.filter(([, v]) => v >= IMP_MIN).forEach(([c, v]) => {
+    const src = list.find(r => r.code === c); const [tx, ty] = focus.lab.map(q => q * z);
+    let [sx, sy] = src ? src.lab.map(q => q * z) : [tx + (c === 'MEX' ? 0 : 0), ty - 70]; if (!src && c === 'MEX') sy = ty + 70;
+    const dx = tx - sx, dy = ty - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, mx = (sx + tx) / 2 - uy * L * 0.18, my = (sy + ty) / 2 + ux * L * 0.18;
+    const ex = tx - ux * 14, ey = ty - uy * 14, w = Math.max(2, Math.min(9, 2 + v * 60)), a = Math.atan2(ey - my, ex - mx);
+    arr.append(mk('path', { d: `M${sx} ${sy} Q${mx} ${my} ${ex} ${ey}`, fill: 'none', stroke: '#14130f', 'stroke-width': w + 3, 'stroke-linecap': 'round', opacity: 0.55 }),
+      mk('path', { d: `M${sx} ${sy} Q${mx} ${my} ${ex} ${ey}`, fill: 'none', stroke: '#7fd6ff', 'stroke-width': w, 'stroke-linecap': 'round', class: 'iflow' }),
+      mk('path', { d: `M${ex + Math.cos(a) * 6} ${ey + Math.sin(a) * 6} L${ex - Math.cos(a - 0.6) * 12} ${ey - Math.sin(a - 0.6) * 12} L${ex - Math.cos(a + 0.6) * 12} ${ey - Math.sin(a + 0.6) * 12}Z`, fill: '#7fd6ff', stroke: '#14130f', 'stroke-width': 1 }));
+    const t = mk('text', { x: mx, y: my, class: 'ipct', 'text-anchor': 'middle', 'dominant-baseline': 'middle' }); t.textContent = pct(v); arr.append(t); });
+  ov.setAttribute('width', sw); ov.setAttribute('height', sh); ov.setAttribute('viewBox', `0 0 ${sw} ${sh}`); ov.replaceChildren(g, arr);
   // labels: name + a tiny mix bar where it fits, bar only where it doesn't, nothing if even that would overlap
   const fs = phone() ? 11 : 13, font = `600 ${fs}px "Pixelify Sans", sans-serif`, labs = [];
   const used = [{ x0: S.home[0] * z - 14, x1: S.home[0] * z + 14, y0: S.home[1] * z - 40, y1: S.home[1] * z + 6 }]; // keep the YOU marker clear
@@ -305,7 +324,7 @@ function renderRegions(z, sw, sh) {
 function selectRegion(code) { S.selRegion = code; S.sel = null; render(); renderQuery(); if (phone()) openSheet('pQuery'); }
 function zoomToRegion(code) {
   const r = regionList().find(x => x.code === code); if (!r) return;
-  if (code !== S.rcode && !S.showAll) { setShowAll(true); toast('Showing all plants. Gray ones are outside your grid region.'); } const [x0, y0, x1, y1] = r.bb, bw = box.clientWidth * 0.92, bh = box.clientHeight * 0.92;
+  if (code !== S.rcode && S.scope !== 'a' && !(S.scope === 'i' && S.region.impSet.has(code))) { setScope('a'); toast('Showing all plants. Gray ones are outside your grid region.'); } const [x0, y0, x1, y1] = r.bb, bw = box.clientWidth * 0.92, bh = box.clientHeight * 0.92;
   const plantLv = S.lv.filter(l => !S.rvl.includes(l)), fits = plantLv.filter(l => (x1 - x0) * l <= bw && (y1 - y0) * l <= bh); const t = fits.length ? fits[fits.length - 1] : plantLv[0];
   S.zoom = t; render(); renderQuery(); centerOn((x0 + x1) / 2, (y0 + y1) / 2); if (phone()) closeSheets(); }
 $('#filterChip').addEventListener('click', () => { S.filter = null; render(); });
@@ -318,11 +337,12 @@ function buildMix() {
   $('#stripTxt').textContent = rows.slice(0, 3).map(([g, v]) => Math.round(v * 100) + '% ' + ({ gas: 'gas', other: 'other' }[g] || GROUPS[g].l.toLowerCase())).join(' · ');
   // power company + region
   const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0];
-  const who = S.util ? uName(S.util) : pred ? (S.utilUnsure ? 'Not sure (most common here: ' + uName(pred) + ')' : uName(pred)) : 'Unknown';
+  const who = S.util ? uName(S.util) : S.utilOther ? 'Not in EPA\'s list for this ZIP' : pred ? (S.utilUnsure ? 'Not sure (most common here: ' + uName(pred) + ')' : uName(pred)) : 'Unknown';
   const ub = [el('div', { class: 'urow' }, [el('span', { class: 'ulbl', text: 'Power company' }), el('b', { text: who })]),
     el('div', { class: 'urow' }, [el('span', { class: 'ulbl', text: 'Grid region' }), el('b', { text: R.R ? `${R.R.name} (${R.code})` : 'Unknown' })])];
-  if (us.length > 1) ub.push(el('button', { class: 'btn', text: 'Change power company', onclick: openPicker }));
+  if (us.length) ub.push(el('button', { class: 'btn', text: us.length > 1 ? 'Change power company' : 'Not your company?', onclick: openPicker }));
   $('#utilBox').replaceChildren(...ub);
+  $('#impBox').replaceChildren(...importsBlock(R.code, true));
   // counts in the region
   const cnt = {}, cap = {}; let nAll = 0, nStore = 0;
   R.inRegion.forEach(r => { const g = MIXGROUP[r.fuel]; cnt[g] = (cnt[g] || 0) + 1; cap[g] = (cap[g] || 0) + r.mw; nAll++; });
@@ -337,10 +357,22 @@ function buildMix() {
       el('span', { class: 'num pct', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]); }));
   $('#topList').replaceChildren(...R.top.slice(0, 5).map(q => el('button', { class: 'btn toprow', onclick: () => { select(q.i, true); } }, [
     el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() }), el('span', { class: 'num', text: (q.share < 0.01 ? '<1' : Math.round(q.share * 100)) + '%' })])));
-  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.showAll ? '; plants outside your region are gray' : ''}. Zoom all the way out to compare every region.` : 'No grid region found for this ZIP.';
+  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.scope === 'a' ? '; plants outside your region are gray' : ''}. Zoom all the way out to compare every region.` : 'No grid region found for this ZIP.';
 }
+// "made elsewhere": EIA-930-based estimate of a region's 2023 imports and exports (docs: tools/flows.py)
+const pct = v => v < 0.01 ? '<1%' : Math.round(v * 100) + '%';
+function importsBlock(code, mine) {
+  const F = (FLOWS.regions || {})[code]; if (!F) return [];
+  if (F.island) return [el('b', { text: 'Made elsewhere: none' }), el('p', { class: 'fine', text: 'This grid is an island: no power lines connect it to other regions, so everything used here is made here.' })];
+  const from = F.from.filter(([, v]) => v >= IMP_MIN), kids = [el('div', { class: 'imph' }, [el('b', { text: 'Made elsewhere' }), el('span', { class: 'num big2', text: F.imp < 0.005 ? '~0%' : '~' + pct(F.imp) })]),
+    el('p', { class: 'sub', text: F.imp < 0.005 ? `Almost all the power used in ${mine ? 'your' : 'this'} region in 2023 was made inside it.` : `About ${pct(F.imp)} of the power used in ${mine ? 'your' : 'this'} region in 2023 came in from neighboring regions:` })];
+  if (from.length) kids.push(el('div', { class: 'col impl' }, from.map(([c, v]) => el(REGIONS[c] && mine ? 'button' : 'div', { class: 'improw' + (REGIONS[c] && mine ? ' btn' : ''), onclick: REGIONS[c] && mine ? () => { zoomOutTo(c); } : null }, [el('span', { text: RSHORT[c] || c }), el('span', { class: 'num', text: pct(v) })]))));
+  if (F.exp >= 0.01) kids.push(el('p', { class: 'fine', text: `It also sent about ${pct(F.exp)} of what it made to ${F.to.slice(0, 2).map(([c]) => RSHORT[c] || c).join(' and ')}.` }));
+  if (mine) kids.push(el('p', { class: 'fine', text: 'Estimate from EIA\'s 2023 hourly grid data (power flows between grid operators). Flows inside big markets like PJM and MISO aren\'t measured, so those splits are approximate. The fuel mix above counts only power made inside your region.' }));
+  return kids; }
+function zoomOutTo(code) { S.selRegion = code; S.sel = null; S.zoom = S.lv[0]; render(); renderQuery(); if (phone()) openSheet('pQuery'); }
 function buildLegend() {
-  const used = new Set(S.region.regCand.concat(S.showAll ? S.region.othCand : []).map(p => p.fuel));
+  const R = S.region, used = new Set(R.regCand.concat(S.scope !== 'r' ? R.impCand : [], S.scope === 'a' ? R.othCand : []).map(p => p.fuel));
   $('#legend').replaceChildren(...Object.entries(FUELS).filter(([k]) => used.has(k)).map(([k, f]) => el('span', {}, [el('img', { src: `sprites/${f.sp}.gif`, alt: '' }), document.createTextNode(f.l)])));
 }
 
@@ -381,6 +413,7 @@ function renderRegion(code) {
     el('div', { class: 'sunk mixbar' }, rows.map(([g, v]) => el('span', { style: `width:${v * 100}%;background:${GROUPS[g].c}`, title: `${GROUPS[g].l} ${Math.round(v * 100)}%` }))),
     el('div', { class: 'col' }, rows.map(([g, v]) => el('div', { class: 'rrow' }, [el('i', { style: `background:${GROUPS[g].c}` }), el('span', { text: GROUPS[g].l }), el('span', { class: 'qty', text: `${fmt(cnt[g] || 0)} plant${cnt[g] === 1 ? '' : 's'} · ${gw(cap[g] || 0)}` }), el('b', { class: 'num', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]))),
     el('dl', { class: 'sunk facts num' }, [['EPA name', `${R.name} (${code})`], ['Made in 2023', fmt(R.twh) + ' TWh'], ['Power plants', fmt(pl.length)], ['Capacity', gw(pl.reduce((a, p) => a + p.mw, 0))], ['Biggest plants', big.map(p => shortName(p.name)).join(', ')]].flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+    el('div', { class: 'sunk ubox' }, importsBlock(code, false)),
     el('button', { class: 'btn go', text: 'Zoom in on this region', onclick: () => zoomToRegion(code) }),
     el('p', { class: 'fine', text: 'Color on the map = the biggest source. Mix: EPA eGRID2023, electricity generated inside the region in 2023.' }));
 }
@@ -388,17 +421,19 @@ function renderRegion(code) {
 function openPicker() {
   const p = S.place, us = p.utils; if (!us.length) return;
   const regions = new Set(us.map(u => u.rg));
-  $('#pickIntro').textContent = `ZIP ${p.zip} is served by ${us.length} electric companies. Which one sends your bill?`;
-  $('#pickNote').textContent = regions.size > 1 ? 'These companies are on different grid regions, so your answer changes your power mix.' : `They're all on the same grid region (${REGIONS[us[0].rg] ? REGIONS[us[0].rg].name : us[0].rg}), so your mix is the same either way. This just labels your map.`;
+  $('#pickIntro').textContent = us.length > 1 ? `EPA lists ${us.length} electric companies for ZIP ${p.zip}. Which one sends your bill?` : `EPA lists one electric company for ZIP ${p.zip}. Is it yours?`;
+  $('#pickNote').textContent = (regions.size > 1 ? 'These companies are on different grid regions, so your answer changes your power mix.' : `${us.length > 1 ? 'They\'re all' : 'It\'s'} on the ${REGIONS[us[0].rg] ? REGIONS[us[0].rg].name : us[0].rg} grid region.`) + ' EPA\'s list can miss small city, village and co-op utilities. If yours isn\'t here, pick "Mine isn\'t listed": the grid region then comes from your location, which for a local utility is almost always the same region.';
   const cur = S.util ? S.util.id : null;
   $('#pickList').replaceChildren(...us.map(u => el('button', { class: 'btn pick' + (cur === u.id ? ' on' : ''), onclick: () => choose(u) }, [
     el('span', { class: 'pn' }, [el('b', { text: uName(u) }), ALIAS[u.name] ? el('small', { text: u.name }) : '', u.pred ? el('small', { class: 'most', text: 'Most common in this ZIP' }) : '']),
     regions.size > 1 ? el('small', { class: 'prg', text: REGIONS[u.rg] ? REGIONS[u.rg].name : u.rg }) : ''])));
   $('#picker').hidden = false; setTimeout(() => { const f = $('#pickList .btn'); f && f.focus(); }, 50);
 }
-function choose(u) { $('#picker').hidden = true; store.set('gs-util-' + S.place.zip, u ? String(u.id) : 'unsure'); S.utilUnsure = !u;
+function choose(u) { $('#picker').hidden = true; const other = u === 'other'; if (other) u = null;
+  store.set('gs-util-' + S.place.zip, u ? String(u.id) : other ? 'other' : 'unsure'); S.utilUnsure = !u && !other; S.utilOther = other;
   const before = S.rcode; applyUtil(u); if (S.rcode !== before) toast('Switched to the ' + (S.region.R ? S.region.R.name : S.rcode) + ' grid region'); }
 $('#pickUnsure').addEventListener('click', () => choose(null));
+$('#pickOther').addEventListener('click', () => choose('other'));
 $('#picker').addEventListener('click', e => { if (e.target.id === 'picker') $('#picker').hidden = true; });
 
 // ---------- sheets (phone) ----------
@@ -411,9 +446,8 @@ $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#ab
 function toggleLayers(v) { const L = $('#layers'); L.hidden = v === undefined ? !L.hidden : !v; $('#layersBtn').setAttribute('aria-expanded', String(!L.hidden)); $('#layersBtn').classList.toggle('on', !L.hidden); if (!L.hidden && phone()) closeSheets(); }
 $('#layersBtn').addEventListener('click', () => toggleLayers());
 $('#tLines').addEventListener('change', e => { S.lines = e.target.checked; render(); });
-$('#tAll').addEventListener('change', e => setShowAll(e.target.checked));
-document.querySelectorAll('#scope .btn').forEach(b => b.addEventListener('click', () => setShowAll(b.dataset.s === 'a')));
-setShowAll(S.showAll);
+document.querySelectorAll('#scope .btn').forEach(b => b.addEventListener('click', () => setScope(b.dataset.s)));
+setScope(S.scope);
 $('#tNames').addEventListener('change', e => { S.names = e.target.checked; render(); });
 $('#tAnim').addEventListener('change', e => { S.anim = e.target.checked; render(); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) { S.anim = false; $('#tAnim').checked = false; }
