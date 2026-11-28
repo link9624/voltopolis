@@ -208,3 +208,28 @@ a.ver { color: inherit; }
 #ov .ipct { font: 700 12px "Pixelify Sans", sans-serif; fill: #fff; paint-order: stroke; stroke: #14130f; stroke-width: 3px; }
 .seg .btn { padding: 0 10px; }
 @media (max-width: 760px) { .seg .btn { padding: 0 8px; font-size: 12.5px; } }
+
+/* ---- Your power: tabs + cost ---- */
+.tabs { display: flex; gap: 0; padding: 8px 10px 0; position: sticky; top: 26px; z-index: 1; background: var(--face); }
+.tab { flex: 1; min-height: 40px; font-size: 14px; font-weight: 600; padding: 0 6px; }
+.tab[aria-selected="true"] { border-color: var(--lo) var(--hi) var(--hi) var(--lo); background: #fffbe8; }
+.hero { padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.hero .big3 { font-family: VT323, monospace; font-size: 46px; line-height: 0.9; }
+.hero .big3 small { font-size: 22px; }
+.usage { display: flex; flex-direction: column; gap: 4px; }
+.usage input[type=range] { width: 100%; accent-color: #1f4d46; }
+.usage .lbl2 { display: flex; justify-content: space-between; font-size: 13px; }
+.cmp { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; font-size: 14px; }
+.cmp .who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cmp .who > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp .bar2 { height: 10px; border: 1px solid var(--ink); background: #fffbe8; }
+.cmp .bar2 i { display: block; height: 100%; }
+.cmp b { font-family: VT323, monospace; font-size: 22px; font-weight: 400; text-align: right; line-height: 1; }
+.cmp b small { font-size: 14px; display: block; color: #4a473f; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .key { display: flex; gap: 14px; font-size: 12px; margin-top: 4px; }
+.chart .key i { display: inline-block; width: 14px; height: 4px; vertical-align: middle; margin-right: 5px; }
+.callout { font-size: 14px; padding: 8px 10px; background: #fffbe8; border: 1px dashed #8a877e; }
+@media (max-width: 760px) { .tabs { top: 28px; } #stripPrice { font-size: 18px; margin-right: 6px; } }
+.chart .ax { font: 10px VT323, monospace; fill: #4a473f; }
+.chart { padding: 8px; }

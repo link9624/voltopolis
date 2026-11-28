@@ -9,7 +9,8 @@
 ## What it does
 
 - **ZIP → power company → grid region.** Looks up the electric companies serving a ZIP code (EPA Power Profiler). If more than one serves it, it asks which one is yours, with an "I don't know" option.
-- **Your power mix.** The official EPA eGRID2023 fuel mix for your grid region (eGRID subregion), with the number of plants and the total capacity behind each fuel.
+- **Your power: where it comes from.** The official EPA eGRID2023 fuel mix for your grid region (eGRID subregion), with the number of plants and the total capacity behind each fuel.
+- **Your power: what it costs.** A typical monthly bill at your power company's price (adjustable usage slider), your company vs state vs U.S. price per kWh, and price history since 2010, inflation-adjusted by default.
 - **The map.** A pannable pixel-art map of the whole lower 48 (Alaska, Hawaii and Puerto Rico get their own), with 12,612 US power plants as animated 16-bit sprites at their real locations. Dashed lines run to your home from the 12 plants that make the most of your region's electricity. Sprites and labels never overlap at any zoom: crowded plants are nudged apart or grouped into "+N" clusters.
 - **Made elsewhere.** An estimate of how much of your region's power came in from neighboring regions in 2023, and from where (EIA-930 grid data), shown in the mix panel and as arrows in the region view.
 - **My region / + Imports / All.** "+ Imports" (default) draws your region's plants plus those in the regions it imports from (blue dashed tags). "My region" hides the imports; "All" adds every other plant in gray.
@@ -54,6 +55,7 @@ Any other static host works too (Netlify, Cloudflare Pages, Vercel): publish the
 - **Fuel mix:** eGRID2023 subregion resource mix. It counts electricity *generated inside* the region in 2023. Power traded with neighboring regions isn't included, and it isn't a utility's own contract mix.
 - **Map:** state lines from US Census via [us-atlas](https://github.com/topojson/us-atlas). Canada, Mexico and lakes from [Natural Earth](https://www.naturalearthdata.com/) via world-atlas and @geo-maps/earth-lakes-10m. The grid-region outline is EPA's representational subregion map. Mountains, deserts and farmland are hand-drawn for looks, not elevation or land-use data.
 - **Imports and exports between regions:** our estimate from [EIA-930](https://www.eia.gov/electricity/gridmonitor/) hourly data for 2023 (demand, generation, interchange between balancing authorities), mapped to eGRID subregions with eGRID plant locations. Flows inside multi-region markets (PJM, MISO, SPP, NYISO) aren't metered, so those are assigned to nearby parts of the same market that had a surplus. See `tools/flows.py`.
+- **Prices:** state and U.S. residential averages from [EIA-861M](https://www.eia.gov/electricity/data/eia861m/) (monthly, 2010 – Sep 2026); utility residential averages from EIA-861 2024 as compiled by NREL ([OpenEI, CC BY 4.0](https://data.openei.org/submissions/8563)); inflation adjustment with BLS CPI-U. Averages are total residential revenue divided by kWh sold, so individual rate plans differ.
 - **ZIP centroids:** the [zipcodes](https://github.com/davglass/zipcodes) npm package.
 
 ## Versions and releases
@@ -89,6 +91,7 @@ node terrain_tiles.mjs && python3 tiles.py   # re-renders the map tiles into doc
 
 python3 eia930_annual.py 2023            # downloads and sums EIA-930 into tools/data/eia930_2023_annual.json
 python3 flows.py                         # docs/data/flows.json (imports/exports by region)
+python3 prices.py                        # docs/data/prices.json (add --from-raw <HS861M xlsx> <iou csv> <non-iou csv> to refresh the summaries)
 ```
 
 Run `terrain_tiles.mjs` again after changing `docs/terrain.js` or `geo.json`. It renders each map once (about 3 seconds for the lower 48) and `tiles.py` cuts it into 512-pixel exact-palette PNG tiles, so phones never have to draw the terrain themselves.

@@ -28,11 +28,11 @@ const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.a
 const phone = () => matchMedia('(max-width: 760px)').matches;
 
 // ---------- data ----------
-let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null, WORLDS = null, FLOWS = null; const ZIPS = {};
+let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null, WORLDS = null, FLOWS = null, PRICES = null; const ZIPS = {};
 const loadJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
 const fontsReady = document.fonts ? Promise.all([document.fonts.load('700 16px "Pixelify Sans"'), document.fonts.load('600 14px "Pixelify Sans"'), document.fonts.load('16px VT323')]).catch(() => {}) : Promise.resolve();
-const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), loadJSON('data/worlds.json'), loadJSON('data/flows.json').catch(() => ({ regions: {} })), fontsReady]).then(([g, p, rg, u, b, w, fl]) => {
-  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u; WORLDS = w; FLOWS = fl;
+const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), loadJSON('data/worlds.json'), loadJSON('data/flows.json').catch(() => ({ regions: {} })), loadJSON('data/prices.json').catch(() => null), fontsReady]).then(([g, p, rg, u, b, w, fl, pr]) => {
+  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u; WORLDS = w; FLOWS = fl; PRICES = pr;
   PLANTS = p.plants.map(([name, fuel, mw, lat, lon, gwh, owner, year, ri, eia, st], i) => ({ i, name, fuel, mw, lat, lon, gwh, owner, year, rg: p.regions[ri], eia, st }));
   PLANTS.source = p.source; return true; });
 async function lookupZip(z) { const d = z[0]; if (!ZIPS[d]) ZIPS[d] = await loadJSON('data/zips/' + d + '.json'); const r = ZIPS[d][z];
@@ -47,6 +47,9 @@ function nearestZip(lat, lon) { let best = null, bd = 1e9; for (const d of Objec
 
 // ---------- state ----------
 const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, selRegion: null, filter: null, lines: true, names: true, anim: true, scope: ['r', 'i', 'a'].includes(store.get('vp-scope')) ? store.get('vp-scope') : 'i', region: null, layouts: {}, frame: 0, lv: BASE_LEVELS };
+S.tab = store.get('vp-tab') === 'cost' ? 'cost' : 'mix'; S.real = store.get('vp-real') !== '0'; S.kwh = +store.get('vp-kwh') || null;
+const STNAME = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'D.C.', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico' };
+const CHOICE = new Set(['CT', 'DE', 'DC', 'IL', 'ME', 'MD', 'MA', 'NH', 'NJ', 'NY', 'OH', 'PA', 'RI', 'TX']); // homes can buy from retail suppliers
 const MIXKEY = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' };
 const groupMix = R => { const m = {}; if (R) for (const [k, v] of Object.entries(R.mix)) { const g = MIXKEY[k] || 'other'; m[g] = (m[g] || 0) + v / 100; } return m; };
 const topGroup = R => Object.entries(groupMix(R)).sort((a, b) => b[1] - a[1])[0][0];
@@ -343,6 +346,7 @@ function buildMix() {
   if (us.length) ub.push(el('button', { class: 'btn', text: us.length > 1 ? 'Change power company' : 'Not your company?', onclick: openPicker }));
   $('#utilBox').replaceChildren(...ub);
   $('#impBox').replaceChildren(...importsBlock(R.code, true));
+  buildCost();
   // counts in the region
   const cnt = {}, cap = {}; let nAll = 0, nStore = 0;
   R.inRegion.forEach(r => { const g = MIXGROUP[r.fuel]; cnt[g] = (cnt[g] || 0) + 1; cap[g] = (cap[g] || 0) + r.mw; nAll++; });
@@ -358,6 +362,76 @@ function buildMix() {
   $('#topList').replaceChildren(...R.top.slice(0, 5).map(q => el('button', { class: 'btn toprow', onclick: () => { select(q.i, true); } }, [
     el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() }), el('span', { class: 'num', text: (q.share < 0.01 ? '<1' : Math.round(q.share * 100)) + '%' })])));
   $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.scope === 'a' ? '; plants outside your region are gray' : ''}. Zoom all the way out to compare every region.` : 'No grid region found for this ZIP.';
+}
+// ---------- what it costs ----------
+function priceInfo() {
+  const P = PRICES, p = S.place; if (!P) return null;
+  const S0 = P.states[p.st] || null, US = P.states.US, us = p.utils, pred = us.find(x => x.pred) || us[0] || null;
+  const u = S.utilOther ? null : (S.util || pred); let ur = null;
+  if (u) { const id = P.alias[u.id] || u.id; ur = P.util[id + '|' + p.st]; if (ur == null) ur = null; }
+  const yi = P.years.indexOf(P.utilYear), adj = S0 && S0.y[yi] ? S0.ttm / S0.y[yi] : 1;
+  const uNow = ur != null ? ur * adj : null, kwh = S.kwh || (S0 ? S0.kwh : US.kwh);
+  return { P, S0, US, u, ur, uNow, price: uNow != null ? uNow : S0 ? S0.ttm : US.ttm, kwh, st: p.st };
+}
+const money = v => '$' + Math.round(v).toLocaleString('en-US'), cents = v => v.toFixed(1) + '¢';
+function buildCost() {
+  const box = $('#tabCost'), I = priceInfo(); $('#stripPrice').textContent = '';
+  if (!I) { box.replaceChildren(el('p', { class: 'sub', text: 'Price data didn\'t load.' })); return; }
+  const { P, S0, US, u, ur, uNow, price, kwh, st } = I, stn = STNAME[st] || st, bill = price * kwh / 100;
+  $('#stripPrice').textContent = '~' + money(bill) + '/mo';
+  const kids = [];
+  // headline: a typical monthly bill at your usage
+  const who = uNow != null ? uName(u) : S0 ? `the ${stn} average` : 'the U.S. average';
+  const slider = el('input', { type: 'range', min: 100, max: 3000, step: 10, value: kwh, 'aria-label': 'Your monthly electricity use in kilowatt-hours' });
+  const kv = el('b', { class: 'num', text: fmt(kwh) + ' kWh' }), hb = el('span', { class: 'big3', text: money(bill) }), hs = el('span', { class: 'sub' });
+  const setHs = k => { hs.textContent = `a month for ${fmt(k)} kWh at ${cents(price)} per kWh (${who})`; };
+  setHs(kwh);
+  slider.addEventListener('input', () => { const k = +slider.value; kv.textContent = fmt(k) + ' kWh'; hb.textContent = money(price * k / 100); setHs(k); cmpRows.forEach(r => r.upd(k)); $('#stripPrice').textContent = '~' + money(price * k / 100) + '/mo'; });
+  slider.addEventListener('change', () => { S.kwh = +slider.value; store.set('vp-kwh', S.kwh); });
+  const reset = el('button', { class: 'linkish', text: S0 ? `${stn} average (${fmt(S0.kwh)})` : 'average', onclick: () => { S.kwh = null; store.set('vp-kwh', ''); buildCost(); } });
+  kids.push(el('div', { class: 'sunk hero' }, [el('span', { class: 'sub', text: 'A typical month here costs about' }), hb, hs]),
+    el('div', { class: 'usage' }, [el('div', { class: 'lbl2' }, [el('span', { text: 'Your use per month' }), kv]), slider, el('div', { class: 'lbl2' }, [el('span', { class: 'fine', text: 'Reset to ' }), reset])]));
+  // comparison
+  const rows = []; if (uNow != null) rows.push([uName(u), uNow, `Your company · 2024 average ${cents(ur)}, updated for ${stn}'s change since`, '#ff6f59']);
+  if (S0) rows.push([stn, S0.ttm, 'State average · last 12 months', '#ffd23f']); rows.push(['United States', US.ttm, 'National average · last 12 months', '#9b9a94']);
+  const mx = Math.max(...rows.map(r => r[1])) * 1.05, cmpRows = [];
+  kids.push(el('h3', { text: 'Price per kWh, compared' }), el('div', { class: 'cmp' }, rows.flatMap(([n, v, sub, c]) => { const bm = el('small'); const row = { upd: k => { bm.textContent = money(v * k / 100) + '/mo'; } }; row.upd(kwh); cmpRows.push(row);
+    return [el('div', { class: 'who' }, [el('span', { text: n, title: n }), el('span', { class: 'bar2' }, [el('i', { style: `width:${v / mx * 100}%;background:${c}` })]), el('span', { class: 'fine', text: sub })]), el('b', {}, [document.createTextNode(cents(v)), bm])]; })));
+  if (S0 && st !== 'PR') { const ranked = Object.entries(P.states).filter(([k]) => k !== 'US' && k !== 'PR').sort((a, b) => a[1].ttm - b[1].ttm), rk = ranked.findIndex(([k]) => k === st) + 1;
+    const vsUS = (S0.ttm / US.ttm - 1) * 100;
+    kids.push(el('p', { class: 'callout', text: `${stn} is the ${ordinal(rk)} cheapest of 50 states and D.C., ${Math.abs(vsUS) < 1 ? 'right at' : Math.round(Math.abs(vsUS)) + '% ' + (vsUS < 0 ? 'below' : 'above')} the national average.` })); }
+  // history (inflation-adjusted by default)
+  if (S0) kids.push(...costHistory(P, S0, US, stn));
+  const notes = [`Average prices: what homes paid in total (energy, delivery and fixed charges) divided by the kWh they used, so your rate plan can differ. ${stn} and U.S.: EIA form 861M, ${P.ttm}.`];
+  if (uNow == null && u) notes.push(`${uName(u)} isn't in the 2024 utility rate data${st === 'TX' ? ' (in most of Texas the wires company doesn\'t sell power; you pick a retail plan)' : ''}, so the ${stn} average is used.`);
+  else if (uNow != null) notes.push(`${uName(u)}: 2024 residential average from EIA form 861 (via NREL), scaled by ${stn}'s price change from 2024 to the last 12 months.`);
+  if (CHOICE.has(st)) notes.push(`In ${stn} many homes buy power from a retail supplier instead of the utility, which can change the price.`);
+  kids.push(el('p', { class: 'fine', text: notes.join(' ') }));
+  box.replaceChildren(...kids);
+}
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+function costHistory(P, S0, US, stn) {
+  const real = S.real, yrs = P.years, adj = (v, i) => v == null ? null : real ? v * P.cpiTtm / P.cpi[i] : v;
+  const s1 = S0.y.map(adj).concat([S0.ttm]), s2 = US.y.map(adj).concat([US.ttm]), n = s1.length;
+  const W = 300, H = 150, L = 30, R = 8, T = 10, B = 22, vals = s1.concat(s2).filter(v => v != null), lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1);
+  const X = i => L + (i < n - 1 ? i : n - 0.4) * (W - L - R) / (n - 0.4), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const ns = 'http://www.w3.org/2000/svg', mk = (t, a, txt) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
+  const svg = mk('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${stn} and U.S. residential electricity price, ${yrs[0]} to the last 12 months` });
+  const step = (hi - lo) > 12 ? 5 : (hi - lo) > 6 ? 2 : 1;
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) svg.append(mk('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: '#c9c6bd', 'stroke-width': 1 }), mk('text', { x: L - 4, y: Y(v) + 4, 'text-anchor': 'end', class: 'ax' }, v + '¢'));
+  [0, 4, 8, 12].forEach(i => svg.append(mk('text', { x: X(i), y: H - 6, 'text-anchor': 'middle', class: 'ax' }, yrs[i])));
+  svg.append(mk('text', { x: X(n - 1), y: H - 6, 'text-anchor': 'middle', class: 'ax' }, 'now'));
+  const path = s => s.map((v, i) => v == null ? null : [X(i), Y(v)]).filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+  svg.append(mk('path', { d: path(s2), fill: 'none', stroke: '#8a877e', 'stroke-width': 2, 'stroke-dasharray': '4 3' }), mk('path', { d: path(s1), fill: 'none', stroke: '#d9a400', 'stroke-width': 3 }));
+  s1.forEach((v, i) => { if (v == null) return; const c = mk('rect', { x: X(i) - 2.5, y: Y(v) - 2.5, width: 5, height: 5, fill: '#ffd23f', stroke: '#14130f', 'stroke-width': 1 }); c.append(mk('title', {}, `${i < n - 1 ? yrs[i] : P.ttm}: ${stn} ${v.toFixed(1)}¢, U.S. ${s2[i].toFixed(1)}¢${real && i < n - 1 ? ' (2026 dollars)' : ''}`)); svg.append(c); });
+  const f = s1.findIndex(v => v != null), ch = (s1[n - 1] / s1[f] - 1) * 100, chU = (s2[n - 1] / s2[f] - 1) * 100;
+  const yoy = (S0.ttm / S0.prev - 1) * 100, inf = (P.cpiTtm / P.cpiPrev - 1) * 100, say = v => (v >= 0 ? 'up ' : 'down ') + Math.abs(v).toFixed(0) + '%';
+  const tog = el('input', { type: 'checkbox' }); tog.checked = real; tog.addEventListener('change', () => { S.real = tog.checked; store.set('vp-real', S.real ? '1' : '0'); buildCost(); });
+  return [el('h3', { text: real ? 'Price history, in today\'s dollars' : 'Price history, as paid at the time' }),
+    el('div', { class: 'chart sunk' }, [svg, el('div', { class: 'key' }, [el('span', {}, [el('i', { style: 'background:#d9a400' }), document.createTextNode(stn)]), el('span', {}, [el('i', { style: 'background:#8a877e' }), document.createTextNode('U.S.')])])]),
+    el('p', { class: 'sub', text: `Since ${yrs[f]}, ${stn}'s price is ${say(ch)}${real ? ' after inflation' : ''} (U.S. ${say(chU)}). Over the last 12 months it's ${say(yoy)} from the year before, while prices in general rose ${inf.toFixed(1)}%.` }),
+    el('label', { class: 'tog' }, [tog, document.createTextNode('Adjust for inflation')]),
+    el('p', { class: 'fine', text: real ? `Adjusted with the Consumer Price Index (BLS CPI-U) to the average price level of ${P.ttm} ("today's dollars"), so years compare fairly. Untick to see the prices people actually paid at the time.` : 'Showing prices as people paid them at the time (not adjusted for inflation). Tick the box to compare in today\'s dollars.' })];
 }
 // "made elsewhere": EIA-930-based estimate of a region's 2023 imports and exports (docs: tools/flows.py)
 const pct = v => v < 0.01 ? '<1%' : Math.round(v * 100) + '%';
@@ -439,6 +513,9 @@ $('#picker').addEventListener('click', e => { if (e.target.id === 'picker') $('#
 // ---------- sheets (phone) ----------
 function openSheet(id) { const a = $('#side'); a.classList.add('open'); a.querySelectorAll('.panel').forEach(p => p.classList.toggle('open', p.id === id)); $('#layers').hidden = true; }
 function closeSheets() { const a = $('#side'); a.classList.remove('open'); a.querySelectorAll('.panel').forEach(p => p.classList.remove('open')); }
+function setTab(t) { S.tab = t; store.set('vp-tab', t); $('#tabMix').hidden = t !== 'mix'; $('#tabCost').hidden = t !== 'cost';
+  document.querySelectorAll('#pMix .tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); }
+document.querySelectorAll('#pMix .tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab))); setTab(S.tab);
 $('#mixStrip').addEventListener('click', () => { const open = $('#pMix').classList.contains('open'); open ? closeSheets() : openSheet('pMix'); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const w = b.dataset.close; if (w === 'sheet') closeSheets(); else if (w === 'layers') toggleLayers(false); else if (w === 'picker') $('#picker').hidden = true; else $('#about').hidden = true; }));
 document.querySelectorAll('[data-about]').forEach(b => b.addEventListener('click', () => { $('#about').hidden = false; }));

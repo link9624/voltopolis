@@ -2,6 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.4.0 — 2026-11-27
+
+- **What it costs.** The "Your power mix" panel is now **Your power**, with two tabs: *Where it comes from* (the mix, as before) and *What it costs*.
+  - A typical monthly bill for your ZIP, using your power company's residential average price (EIA-861 for 2024 via NREL, brought up to date with your state's change since) and your state's average use. A slider sets your own monthly kWh, remembered on this device.
+  - Your company vs your state vs the U.S. (last 12 months through September 2026, EIA-861M), with the monthly cost of each at your usage, and where your state ranks.
+  - Price history since 2010 for your state and the U.S., **adjusted for inflation by default** (BLS CPI-U, today's dollars) with a switch to show prices as paid at the time.
+  - Notes for states with retail choice and for utilities not in the rate data (state average used).
+- Phone: the bottom strip now reads "Your power" and shows an estimated monthly bill.
+- New tool: `prices.py` builds `docs/data/prices.json`; source summaries are in `tools/data/`.
+
 ## 0.3.0 — 2026-11-27
 
 - **Made elsewhere.** New estimate of how much of each region's 2023 power came in from neighboring regions, and from where, based on EIA's hourly grid data (EIA-930 demand, generation and metered flows between grid operators). Shown in your power mix, in every region's details, and as arrows in the region view. Alaska, Hawaii and Puerto Rico are marked as island grids.
