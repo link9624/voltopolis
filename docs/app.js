@@ -63,7 +63,7 @@ function nearestZip(lat, lon) { let best = null, bd = 1e9; for (const d of Objec
 
 // ---------- state ----------
 const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, selRegion: null, filter: null, lines: true, names: true, anim: true, scope: ['r', 'i', 'a'].includes(store.get('vp-scope')) ? store.get('vp-scope') : 'i', region: null, layouts: {}, frame: 0, lv: BASE_LEVELS };
-S.tab = store.get('vp-tab') === 'cost' ? 'cost' : 'mix'; S.real = store.get('vp-real') !== '0'; S.kwh = +store.get('vp-kwh') || null;
+S.tab = store.get('vp-tab') === 'cost' ? 'cost' : 'mix'; S.withImp = store.get('vp-imp') !== '0'; S.real = store.get('vp-real') !== '0'; S.kwh = +store.get('vp-kwh') || null;
 const STNAME = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'D.C.', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico' };
 const CHOICE = new Set(['CT', 'DE', 'DC', 'IL', 'ME', 'MD', 'MA', 'NH', 'NJ', 'NY', 'OH', 'PA', 'RI', 'TX']); // homes can buy from retail suppliers
 const MIXKEY = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' };
@@ -241,6 +241,7 @@ function render() {
   scene.style.width = sw + 'px'; scene.style.height = sh + 'px';
   sizeTerrain(z, rv); box.classList.toggle('rv', rv); $('#scope').hidden = rv; $('#rlegend').hidden = !rv;
   $('#zread').textContent = rv ? (S.wname === 'L48' ? 'US' : S.wname) : z + '×';
+  const rb = $('#rvBtn'); rb.classList.toggle('on', rv); rb.setAttribute('aria-pressed', rv); rb.title = rv ? 'Back to the plants near you' : 'See the whole country by grid region';
   if (rv) return renderRegions(z, sw, sh);
   const L = layout(z), s = L.s;
   // labels
@@ -349,11 +350,40 @@ function zoomToRegion(code) {
 $('#filterChip').addEventListener('click', () => { S.filter = null; render(); });
 
 // ---------- mix panel ----------
+// the split of the power used in your region: local fuels, plus (optionally) power imported from neighbors as its own rows
+const IMP_SHADES = ['#3d6fb5', '#5b8fd6', '#2a4f86', '#7ea7df', '#1f3d69'];
+const impBg = k => `repeating-linear-gradient(135deg, ${IMP_SHADES[k % IMP_SHADES.length]} 0 5px, #d9e6f7 5px 7px)`;
+const pctTxt = v => (v > 0 && v < 0.01 ? '<1' : Math.round(v * 100)) + '%';
+function mixSplit() {
+  const R = S.region, F = R.FL, useImp = S.withImp && F && !F.island && F.imp >= 0.005, L = useImp ? 1 - F.imp : 1;
+  const fuels = Object.entries(R.mix).filter(([, v]) => v * L >= 0.005).map(([g, v]) => ({ g, v: v * L }));
+  const imps = useImp ? F.from.filter(([, v]) => v >= 0.005).map(([c, v], k) => ({ imp: c, v, k })) : [];
+  const small = useImp ? F.from.filter(([, v]) => v < 0.005).reduce((a, [, v]) => a + v, 0) : 0;
+  if (small >= 0.002) imps.push({ imp: 'OTHER', v: small, k: imps.length });
+  return { useImp, L, F, fuels, imps, rows: fuels.concat(imps).sort((a, b) => b.v - a.v) }; }
+const impName = c => c === 'OTHER' ? 'other regions' : (RSHORT[c] || (REGIONS[c] ? REGIONS[c].name : c));
+function impRow(r) {
+  const c = r.imp, RR = REGIONS[c], gm = RR ? Object.entries(groupMix(RR)).sort((a, b) => b[1] - a[1]).filter(([, v]) => v >= 0.1).slice(0, 2) : [];
+  const sub = RR ? 'Mostly ' + gm.map(([g]) => ({ gas: 'natural gas', other: 'other' }[g] || GROUPS[g].l.toLowerCase())).join(' and ') : c === 'OTHER' ? 'Small amounts from several regions' : 'Plants outside the US aren\'t on the map';
+  return el(RR ? 'button' : 'div', { class: 'btn mixrow imprt' + (RR ? '' : ' flat'), onclick: RR ? () => zoomOutTo(c) : null, title: RR ? 'See this region' : '' }, [
+    el('span', { class: 'ic' }, [el('img', { src: 'sprites/import.gif', alt: '' })]),
+    el('span', { class: 'nm' }, [document.createTextNode('Imported from ' + impName(c)), el('span', { class: 'qty', text: sub }), el('span', { class: 'sunk meter' }, [el('i', { style: `width:${r.v * 100}%;background:${impBg(r.k)}` })])]),
+    el('span', { class: 'num pct', text: pctTxt(r.v) })]); }
 function buildMix() {
-  const R = S.region, rows = Object.entries(R.mix).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1]);
-  const bar = () => rows.map(([g, v]) => el('span', { style: `width:${v * 100}%;background:${GROUPS[g].c}`, title: `${GROUPS[g].l} ${Math.round(v * 100)}%` }));
+  const R = S.region, M = mixSplit();
+  const seg = r => r.imp ? el('span', { style: `width:${r.v * 100}%;background:${impBg(r.k)}`, title: `Imported from ${impName(r.imp)} ${pctTxt(r.v)}` })
+    : el('span', { style: `width:${r.v * 100}%;background:${GROUPS[r.g].c}`, title: `${GROUPS[r.g].l} ${pctTxt(r.v)}` });
+  const bar = () => M.fuels.slice().sort((a, b) => b.v - a.v).concat(M.imps).map(seg);
   $('#mixBar').replaceChildren(...bar()); $('#stripBar').replaceChildren(...bar());
-  $('#stripTxt').textContent = rows.slice(0, 3).map(([g, v]) => Math.round(v * 100) + '% ' + ({ gas: 'gas', other: 'other' }[g] || GROUPS[g].l.toLowerCase())).join(' · ');
+  // strip (phone): top three, with all imports counted as one
+  const impTot = M.imps.reduce((a, r) => a + r.v, 0), st = M.fuels.map(r => [r.v, ({ gas: 'gas', other: 'other' }[r.g] || GROUPS[r.g].l.toLowerCase())]);
+  if (impTot) st.push([impTot, 'imported']);
+  $('#stripTxt').textContent = st.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([v, l]) => Math.round(v * 100) + '% ' + l).join(' · ');
+  // imports option: only when this region actually trades power
+  const F = R.FL, hasImp = F && !F.island && F.imp >= 0.005;
+  $('#impChk').checked = S.withImp; $('#impChk').disabled = !hasImp;
+  $('#impOpt').querySelector('.chk span').textContent = hasImp ? `Include imported power (${pctTxt(F.imp)})` : F && F.island ? 'No imported power: this grid is an island' : 'Almost no imported power in your region';
+  $('#impBox').replaceChildren(...importsBlock(R.code, true, true));
   // power company + region
   const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0];
   const who = S.util ? uName(S.util) : S.utilOther ? 'Not in EPA\'s list for this ZIP' : pred ? (S.utilUnsure ? 'Not sure (most common here: ' + uName(pred) + ')' : uName(pred)) : 'Unknown';
@@ -361,7 +391,6 @@ function buildMix() {
     el('div', { class: 'urow' }, [el('span', { class: 'ulbl', text: 'Grid region' }), el('b', { text: R.R ? `${R.R.name} (${R.code})` : 'Unknown' })])];
   if (us.length) ub.push(el('button', { class: 'btn', text: us.length > 1 ? 'Change power company' : 'Not your company?', onclick: openPicker }));
   $('#utilBox').replaceChildren(...ub);
-  $('#impBox').replaceChildren(...importsBlock(R.code, true));
   buildCost();
   // counts in the region
   const cnt = {}, cap = {}; let nAll = 0, nStore = 0;
@@ -370,11 +399,13 @@ function buildMix() {
   const gw = mw => mw >= 1000 ? (mw / 1000).toFixed(mw >= 10000 ? 0 : 1) + ' GW' : fmt(mw) + ' MW';
   $('#mixTotal').replaceChildren(el('span', { class: 'num big', text: fmt(nAll) }), el('span', { text: ` power plants in your grid region · ${gw(Object.values(cap).reduce((a, b) => a + b, 0))} of capacity` + (nStore ? ` (plus ${nStore} battery sites)` : '') }));
   $('#stripCount').textContent = fmt(nAll) + ' plants';
-  $('#mixRows').replaceChildren(...rows.map(([g, v]) => { const G = GROUPS[g];
+  $('#mixRows').replaceChildren(...M.rows.map(r => { if (r.imp) return impRow(r); const g = r.g, v = r.v, G = GROUPS[g];
     return el('button', { class: 'btn mixrow', 'data-g': g, onclick: () => { S.filter = S.filter === g ? null : g; render(); if (phone()) closeSheets(); } }, [
       el('span', { class: 'ic' }, [el('img', { src: `sprites/${G.sp}.gif`, alt: '' })]),
       el('span', { class: 'nm' }, [document.createTextNode(G.l), el('span', { class: 'qty', text: `${fmt(cnt[g] || 0)} plant${cnt[g] === 1 ? '' : 's'} · ${gw(cap[g] || 0)}` }), el('span', { class: 'sunk meter' }, [el('i', { style: `width:${v * 100}%;background:${G.c}` })])]),
-      el('span', { class: 'num pct', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]); }));
+      el('span', { class: 'num pct', text: pctTxt(v) })]); }));
+  $('#mixHow').textContent = M.useImp ? `Shares of all the power used in your grid region in 2023. Power made inside it (${pctTxt(M.L)}) is split by fuel; the rest came in over power lines from neighboring regions. Tap a fuel to show only those plants, or an import to see that region.`
+    : `Shares of the power made inside your grid region in 2023${F && !F.island && F.imp >= 0.005 ? ' (imports left out)' : ''}. Tap a fuel to show only those plants.`;
   // biggest suppliers of this ZIP's power, local or imported, ranked by share of what you use
   const sup = R.top.concat(S.near.filter(r => r.imp)).map(q => [q, zipShare(q).v]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
   $('#topList').replaceChildren(...sup.map(([q, v]) => el('button', { class: 'btn toprow' + (q.imp ? ' imp' : ''), onclick: () => { select(q.i, true); } }, [
@@ -457,14 +488,19 @@ function costHistory(P, S0, US, stn) {
 }
 // "made elsewhere": EIA-930-based estimate of a region's 2023 imports and exports (docs: tools/flows.py)
 const pct = v => v < 0.01 ? '<1%' : Math.round(v * 100) + '%';
-function importsBlock(code, mine) {
+function importsBlock(code, mine, compact) {
   const F = (FLOWS.regions || {})[code]; if (!F) return [];
   if (F.island) return [el('b', { text: 'Made elsewhere: none' }), el('p', { class: 'fine', text: 'This grid is an island: no power lines connect it to other regions, so everything used here is made here.' })];
   const from = F.from.filter(([, v]) => v >= IMP_MIN), kids = [el('div', { class: 'imph' }, [el('b', { text: 'Made elsewhere' }), el('span', { class: 'num big2', text: F.imp < 0.005 ? '~0%' : '~' + pct(F.imp) })]),
-    el('p', { class: 'sub', text: F.imp < 0.005 ? `Almost all the power used in ${mine ? 'your' : 'this'} region in 2023 was made inside it.` : `About ${pct(F.imp)} of the power used in ${mine ? 'your' : 'this'} region in 2023 came in from neighboring regions:` })];
-  if (from.length) kids.push(el('div', { class: 'col impl' }, from.map(([c, v]) => el(REGIONS[c] && mine ? 'button' : 'div', { class: 'improw' + (REGIONS[c] && mine ? ' btn' : ''), onclick: REGIONS[c] && mine ? () => { zoomOutTo(c); } : null }, [el('span', { text: RSHORT[c] || c }), el('span', { class: 'num', text: pct(v) })]))));
+    el('p', { class: 'sub', text: F.imp < 0.005 ? `Almost all the power used in ${mine ? 'your' : 'this'} region in 2023 was made inside it.` : compact ? `About ${pct(F.imp)} of the power used in your region in 2023 came in over power lines from neighboring regions. With "Include imported power" on, each source is its own "Imported from…" row, and the local fuels are scaled to the ${pct(1 - F.imp)} made inside your region. Turn it off to see only the power made inside your region (EPA's eGRID regional fuel mix).` : `About ${pct(F.imp)} of the power used in ${mine ? 'your' : 'this'} region in 2023 came in from neighboring regions:` })];
+  // one row per source, each with a bar scaled to the whole import share; US regions open their details
+  const tot = from.reduce((a, [, v]) => a + v, 0) || 1, foreign = from.filter(([c]) => !REGIONS[c]).map(([c]) => RSHORT[c] || c);
+  if (from.length && !compact) kids.push(el('div', { class: 'col impl' }, from.map(([c, v]) => { const go = REGIONS[c] && mine;
+    return el(go ? 'button' : 'div', { class: 'improw' + (go ? ' btn' : ' flat'), title: go ? 'See this region' : '', onclick: go ? () => { zoomOutTo(c); } : null }, [
+      el('span', { class: 'inm', text: (RSHORT[c] || c) + (go ? ' ›' : '') }), el('span', { class: 'ibar sunk' }, [el('i', { style: `width:${Math.max(3, v / tot * 100)}%` })]), el('span', { class: 'num', text: pct(v) })]); })));
+  if (foreign.length) kids.push(el('p', { class: 'fine', text: `${foreign.join(' and ')} ${foreign.length > 1 ? 'aren\'t' : 'isn\'t'} in EPA's plant data, so ${foreign.length > 1 ? 'their' : 'its'} power plants don't appear on the map. The share is from measured flows across the border.` }));
   if (F.exp >= 0.01) kids.push(el('p', { class: 'fine', text: `It also sent about ${pct(F.exp)} of what it made to ${F.to.slice(0, 2).map(([c]) => RSHORT[c] || c).join(' and ')}.` }));
-  if (mine) kids.push(el('p', { class: 'fine', text: 'Estimate from EIA\'s 2023 hourly grid data (power flows between grid operators). Flows inside big markets like PJM and MISO aren\'t measured, so those splits are approximate. The fuel mix above counts only power made inside your region.' }));
+  if (mine) kids.push(el('p', { class: 'fine', text: 'Estimate from EIA\'s 2023 hourly grid data (power flows between grid operators). Flows inside big markets like PJM and MISO aren\'t measured, so those splits are approximate. Imported power arrives as a blend of whatever the neighboring region makes, so it isn\'t split by fuel here; each import row lists that region\'s main fuels.' }));
   return kids; }
 function zoomOutTo(code) { S.selRegion = code; S.sel = null; S.zoom = S.lv[0]; render(); renderQuery(); if (phone()) openSheet('pQuery'); }
 function buildLegend() {
@@ -481,6 +517,7 @@ function select(i, center) {
 }
 function renderQuery() {
   const qb = $('#qBody'), rv = isRV(); $('#qTitle').textContent = rv ? 'Region details' : 'Plant details';
+  $('#qTitle').dataset.sub = rv ? (S.selRegion && REGIONS[S.selRegion] ? (RSHORT[S.selRegion] || REGIONS[S.selRegion].name) : '') : (S.sel != null && PLANTS[S.sel] ? shortName(PLANTS[S.sel].name) : '');
   if (rv) { if (S.selRegion) renderRegion(S.selRegion); else qb.replaceChildren(el('p', { class: 'sub', text: 'Tap a region on the map to see where its electricity comes from.' })); return; }
   if (S.sel == null) { qb.replaceChildren(el('p', { class: 'sub', text: 'Tap a building on the map to see what it is.' })); return; }
   const p = S.near.find(r => r.i === S.sel) || PLANTS[S.sel]; const F = FUELS[p.fuel];
@@ -558,12 +595,48 @@ $('#pickOther').addEventListener('click', () => choose('other'));
 $('#picker').addEventListener('click', e => { if (e.target.id === 'picker') $('#picker').hidden = true; });
 
 // ---------- sheets (phone) ----------
-function openSheet(id) { const a = $('#side'); a.classList.add('open'); a.querySelectorAll('.panel').forEach(p => p.classList.toggle('open', p.id === id)); $('#layers').hidden = true; }
-function closeSheets() { const a = $('#side'); a.classList.remove('open'); a.querySelectorAll('.panel').forEach(p => p.classList.remove('open')); }
+function openSheet(id) { const a = $('#side'); a.classList.add('open'); unpeek(); a.querySelectorAll('.panel').forEach(p => p.classList.toggle('open', p.id === id)); $('#layers').hidden = true; }
+function closeSheets() { const a = $('#side'); a.classList.remove('open', 'peek'); a.querySelectorAll('.panel').forEach(p => p.classList.remove('open')); }
 function setTab(t) { S.tab = t; store.set('vp-tab', t); $('#tabMix').hidden = t !== 'mix'; $('#tabCost').hidden = t !== 'cost';
   document.querySelectorAll('#pMix .tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t))); }
 document.querySelectorAll('#pMix .tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab))); setTab(S.tab);
-$('#mixStrip').addEventListener('click', () => { const open = $('#pMix').classList.contains('open'); open ? closeSheets() : openSheet('pMix'); });
+$('#impChk').addEventListener('change', e => { S.withImp = e.target.checked; store.set('vp-imp', S.withImp ? '1' : '0'); buildMix(); });
+$('#impMore').addEventListener('click', e => { const b = $('#impBox'), open = b.hidden; b.hidden = !open; e.target.setAttribute('aria-expanded', open); e.target.textContent = open ? 'Hide details' : 'Learn more'; });
+$('#mixStrip').addEventListener('click', () => { const open = $('#pMix').classList.contains('open') && !$('#side').classList.contains('peek'); open ? closeSheets() : openSheet('pMix'); });
+// phone sheet: swipe it down (by its title bar, or from the top of its content) to tuck it at the bottom and see the map;
+// tap the bar or swipe up to bring it back
+const side = $('#side');
+const openPanel = () => side.querySelector('.panel.open');
+function peek() { const pan = openPanel(); if (!pan || side.classList.contains('peek')) return;
+  const bar = pan.querySelector('.bar'), d = pan.offsetHeight - bar.offsetHeight;
+  pan.style.transition = 'transform .16s ease-in'; pan.style.transform = `translateY(${d}px)`;
+  setTimeout(() => { side.classList.add('peek'); pan.style.transition = 'none'; pan.style.transform = ''; }, 170); }
+function unpeek() { if (!side.classList.contains('peek')) return; side.classList.remove('peek'); const pan = openPanel(); if (!pan) return;
+  const bar = pan.querySelector('.bar'); pan.style.transition = 'none'; pan.style.transform = `translateY(${pan.offsetHeight - bar.offsetHeight}px)`;
+  void pan.offsetHeight; pan.style.transition = 'transform .2s ease-out'; pan.style.transform = ''; }
+side.querySelectorAll('.panel > .bar').forEach(b => b.addEventListener('click', e => { if (!phone() || e.target.closest('.x')) return; side.classList.contains('peek') ? unpeek() : peek(); }));
+let sw = null;
+side.addEventListener('touchstart', e => { const pan = e.target.closest('.panel.open'); if (!phone() || !pan || e.touches.length !== 1 || e.target.closest('.x')) { sw = null; return; }
+  sw = { y: e.touches[0].clientY, x: e.touches[0].clientX, t: Date.now(), pan, bar: !!e.target.closest('.bar'), top: pan.scrollTop <= 0, peek: side.classList.contains('peek'), live: false, dy: 0 }; }, { passive: true });
+side.addEventListener('touchmove', e => { if (!sw) return; const dy = e.touches[0].clientY - sw.y, dx = e.touches[0].clientX - sw.x;
+  if (!sw.live) {
+    if (sw.peek) { if (dy < -6) { sw.live = true; } else if (Math.abs(dx) > 10) { sw = null; return; } else { e.preventDefault(); return; } }
+    else if (dy > 0 && (sw.bar || (sw.top && sw.pan.scrollTop <= 0)) && Math.abs(dy) >= Math.abs(dx)) { e.preventDefault(); if (dy < 6) return; sw.live = true; }
+    else { if (Math.abs(dy) > 6 || Math.abs(dx) > 6) sw = null; return; } }
+  e.preventDefault(); sw.dy = dy;
+  if (!sw.peek) { sw.pan.style.transition = 'none'; sw.pan.style.transform = `translateY(${Math.max(0, dy)}px)`; } }, { passive: false });
+side.addEventListener('touchend', () => { if (!sw || !sw.live) { sw = null; return; } const { pan, dy, t } = sw, fast = dy / Math.max(1, Date.now() - t) > 0.5;
+  if (sw.peek) { if (dy < -30) unpeek(); }
+  else if (dy > 70 || (fast && dy > 25)) peek();
+  else { pan.style.transition = 'transform .15s ease-out'; pan.style.transform = ''; }
+  sw = null; });
+side.addEventListener('touchcancel', () => { if (sw && sw.pan) { sw.pan.style.transform = ''; } sw = null; });
+// Regions button (top bar): jump to the whole-country region view, or back to your area
+$('#rvBtn').addEventListener('click', () => {
+  if (!S.region) return;
+  if (isRV()) { S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); return; }
+  S.sel = null; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2);
+  if (phone()) closeSheets(); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const w = b.dataset.close; if (w === 'sheet') closeSheets(); else if (w === 'layers') toggleLayers(false); else if (w === 'picker') $('#picker').hidden = true; else $('#about').hidden = true; }));
 document.querySelectorAll('[data-about]').forEach(b => b.addEventListener('click', () => { $('#about').hidden = false; }));
 $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#about').hidden = true; });

@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.6.0 — 2026-11-27
+
+- **Imported power in the mix.** The "Where it comes from" tab now runs: power company (no white box), summary bar, then an **Include imported power** checkbox (on by default, remembered). When it's on, each source of imports is its own row, e.g. "Imported from Canada 9%" next to Hydro and Nuclear, with that region's main fuels. Local fuels are scaled to the share made inside your region, so the rows add up to 100% of what your region uses. When it's off, you see only power made inside your region (EPA's mix). The summary bar and the phone's bottom strip follow the checkbox.
+- The long imports explanation is now behind a **Learn more** link.
+- **Phone: swipe the panel down** (by its title bar, or from the top of its content) to tuck it into a slim bar at the bottom and see the map. Tap the bar or swipe up to bring it back. The tucked bar shows the selected plant or region. Selecting something else reopens it.
+- **Regions button** next to the ZIP jumps to the whole-country region view; tap it again to return to your area. On narrow phones, Share becomes an icon to make room.
+- In region details, import rows all look the same, with share bars. A note explains that Canadian and Mexican plants aren't on the map.
+- Fixed a strip of content showing between the panel title and the tabs on phones.
+
 ## 0.5.1 — 2026-11-27
 
 - **Plant details show how much of your power the plant supplies:** "Share of the power used in ZIP 20120 ≈ 6.5%", with a one-line explanation. For plants in your region it's the plant's share of the region's output times the part of your region's power made locally. For plants in regions you import from, it's the plant's share of that region times that region's share of your power. Other plants show 0%, with the reason.

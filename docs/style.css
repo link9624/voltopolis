@@ -196,7 +196,11 @@ a.ver { color: inherit; }
 .tag.imp { background: #dcefff; border: 1px dashed #1d5f99; color: #0f3557; }
 .imph { display: flex; justify-content: space-between; align-items: baseline; }
 .big2 { font-size: 22px; }
-.improw { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 2px 6px; min-height: 30px; align-items: center; }
+.improw { display: grid; grid-template-columns: minmax(92px, max-content) 1fr 40px; gap: 10px; width: 100%; font-size: 14px; padding: 2px 8px; min-height: 34px; align-items: center; text-align: left; }
+.improw.flat { border: 2px solid transparent; }
+.improw .num { text-align: right; }
+.ibar { height: 12px; padding: 0; display: block; overflow: hidden; }
+.ibar i { display: block; height: 100%; background: repeating-linear-gradient(90deg, #3d6fb5 0 6px, #5d8fd5 6px 8px); }
 .impl { gap: 4px; }
 #ov .iflow { animation: flow 1.2s linear infinite; stroke-dasharray: 10 6; --dash: 16px; }
 #ov .ipct { font: 700 12px "Pixelify Sans", sans-serif; fill: #fff; paint-order: stroke; stroke: #14130f; stroke-width: 3px; }
@@ -250,3 +254,44 @@ a.ver { color: inherit; }
 .supmath b { font-weight: 700; }
 .supmath i { font-style: normal; color: #6b6860; font-weight: 700; }
 .toprow.imp { border-left: 3px dashed #3d6fb5; }
+
+/* Regions button next to the ZIP */
+#rvBtn { gap: 5px; }
+#rvBtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+@media (max-width: 760px) {
+  #rvBtn { padding: 0 7px; font-size: 13px; gap: 4px; }
+  #rvBtn svg { width: 16px; height: 16px; }
+  #cityLbl { max-width: 30vw; }
+  /* swipe-down sheet */
+  aside#side .panel { overscroll-behavior: contain; will-change: transform; }
+  aside#side .panel > .bar { touch-action: none; cursor: grab; min-height: 34px; padding-top: 8px; }
+  aside#side .panel > .bar::before { content: ''; position: absolute; left: 50%; top: 3px; width: 40px; height: 4px; margin-left: -20px; background: var(--lo); border-radius: 2px; }
+  aside#side.peek { max-height: none; }
+  aside#side.peek .panel.open { overflow: hidden; animation: none; }
+  aside#side.peek .panel.open > :not(.bar) { display: none !important; }
+  aside#side.peek .panel > .bar { cursor: pointer; min-height: 40px; }
+  aside#side.peek .bar > span { max-width: 78%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  aside#side.peek .bar > span::before { content: '▲ '; font-size: 10px; vertical-align: 2px; }
+  aside#side.peek #qTitle:not([data-sub=""])::after { content: ' · ' attr(data-sub); font-weight: 400; }
+}
+@media (max-width: 760px) { aside#side .panel > .bar { height: 36px; min-height: 36px; box-sizing: border-box; padding-top: 7px; } aside#side.peek .panel > .bar { height: 42px; } aside#side .tabs { top: 35px; } }
+#shareBtn { gap: 5px; }
+#shareBtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: square; display: none; }
+#rvBtn, #shareBtn { flex: none; }
+#zipBtn { min-width: 0; }
+#zipLbl { flex: none; }
+@media (max-width: 440px) { #shareBtn svg { display: block; } #shareBtn span { display: none; } #shareBtn { padding: 0 9px; } #cityLbl { max-width: none; min-width: 0; } }
+@media (max-width: 440px) { .topbar { gap: 5px; } .topbar .spacer { flex: 1 1 0; min-width: 0; width: 0; } #rvBtn { padding: 0 6px; gap: 3px; } }
+
+/* imports option + rows */
+.impopt { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.chk { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; cursor: pointer; min-height: 32px; }
+.chk input { width: 18px; height: 18px; accent-color: #2f5f9e; margin: 0; flex: none; }
+.chk input:disabled + span { font-weight: 400; color: #57544c; }
+.linkbtn { background: none; border: 0; padding: 4px 0; font: inherit; font-size: 13px; color: #1d4f8c; text-decoration: underline; cursor: pointer; min-height: 32px; }
+.impbox { gap: 8px; }
+.mixrow.imprt { border-left-style: dashed; border-left-color: #3d6fb5; }
+.mixrow.imprt.flat { border: 2px dashed #8aa9d2; background: transparent; }
+.mixrow.imprt .pct { color: #2f5f9e; }
+#utilBox { padding: 0 2px; }
+#impChk:disabled { display: none; }
