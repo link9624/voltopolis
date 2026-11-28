@@ -354,3 +354,14 @@ a.ver { color: inherit; }
 /* phones: during the tour the panel sits lower so the card fits above it */
 @media (max-width: 760px) { body.touring aside#side { max-height: 54%; } }
 .tourask { font-size: 13px; font-weight: 400; min-height: 28px; }
+#pQuery .facts { scroll-margin-top: 46px; }
+
+/* Regions button: bright when on, with an X, so it's clear where to tap to turn it off */
+#rvBtn .ico-x { display: none; stroke-width: 3; }
+#rvBtn.on { background: #ffd23f; color: #1d1b16; font-weight: 700; border-color: #fff3b8 #8a6d00 #8a6d00 #fff3b8; }
+#rvBtn.on .ico-map { display: none; }
+#rvBtn.on .ico-x { display: block; }
+#rvBtn.pulse { animation: rvpulse .55s ease-in-out 3; }
+@keyframes rvpulse { 50% { box-shadow: 0 0 0 4px #ff6f59; transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { #rvBtn.pulse { animation: none; } }
+@media (max-width: 760px) { body.touring.tourtall aside#side { max-height: 72%; } }

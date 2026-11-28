@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.7.3 — 2026-11-28
+
+- **Tour: new "Plant details" step** after "Your biggest supplier". It scrolls the panel to the plant's facts (size, 2023 output, distance, age, operator) and the links below them (satellite view, Google Maps, EIA plant data, Wikipedia, website search). On phones the panel grows taller for this step so they all fit.
+- The tour's "Your home" step mentions zooming (pinch, or + and −) and outlines the zoom buttons.
+- **Regions mode turns off at full zoom.** Zooming all the way in while in Regions mode switches back to power plants, with a short notice.
+- **Regions button stands out when on:** bright yellow, with an ✕ in place of the map icon, and a short pulse when it turns on, so it's clear where to tap to turn it off.
+
 ## 0.7.2 — 2026-11-28
 
 - **The tour is offered every time you enter a ZIP**, not just the first time. That includes a reload or a shared link. The welcome card now has **Not now** (closes it this time), **Show me around**, and a **Don't ask again when I enter a ZIP** checkbox. Finishing or skipping the tour no longer turns the offer off; only that checkbox does.

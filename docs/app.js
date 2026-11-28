@@ -59,6 +59,8 @@ function regionAt(lon, lat) { const inRing = (r) => { let c = false; for (let i 
 const ALIAS = { 'Virginia Electric & Power Co': 'Dominion Energy Virginia', 'Northern Virginia Elec Coop': 'NOVEC', 'Consolidated Edison Co-NY Inc': 'Con Edison', 'Commonwealth Edison Co': 'ComEd', 'Public Service Co of Colorado': 'Xcel Energy', 'Northern States Power Co - Minnesota': 'Xcel Energy', 'Pacific Gas & Electric Co.': 'PG&E', 'Southern California Edison Co': 'Southern California Edison', 'San Diego Gas & Electric Co': 'SDG&E', 'Florida Power & Light Co': 'Florida Power & Light (FPL)', 'Duke Energy Carolinas, LLC': 'Duke Energy Carolinas', 'Duke Energy Progress - (NC)': 'Duke Energy Progress', 'Duke Energy Florida, LLC': 'Duke Energy Florida', 'Duke Energy Indiana, LLC': 'Duke Energy Indiana', 'Arizona Public Service Co': 'APS', 'City of Seattle - (WA)': 'Seattle City Light', 'Puget Sound Energy Inc': 'Puget Sound Energy', 'Hawaiian Electric Co Inc': 'Hawaiian Electric', 'CenterPoint Energy Houston Electric LLC': 'CenterPoint Energy', 'Oncor Electric Delivery [Energy Future Holdings Corp]': 'Oncor', 'PECO Energy Co': 'PECO', 'Baltimore Gas & Electric Co': 'BGE', 'Potomac Electric Power Co': 'Pepco', 'Los Angeles Department of Water & Power': 'LADWP', 'DTE Electric Company': 'DTE Energy', 'Consumers Energy Co - (MI)': 'Consumers Energy', 'Union Electric Co - (MO)': 'Ameren Missouri', 'Ameren Illinois Company': 'Ameren Illinois', 'Niagara Mohawk Power Corp.': 'National Grid (NY)', 'Massachusetts Electric Co': 'National Grid (MA)', 'NSTAR Electric Company': 'Eversource (MA)', 'Connecticut Light & Power Co': 'Eversource (CT)', 'Public Service Co of NH': 'Eversource (NH)', 'Public Service Elec & Gas Co': 'PSE&G', 'Jersey Central Power & Lt Co': 'JCP&L', 'Ohio Edison Co': 'Ohio Edison', 'Appalachian Power Co': 'Appalachian Power', 'Ohio Power Co': 'AEP Ohio', 'Tennessee Valley Authority': 'TVA', 'Georgia Power Co': 'Georgia Power', 'Alabama Power Co': 'Alabama Power', 'PacifiCorp': 'PacifiCorp (Pacific Power / Rocky Mountain Power)', 'City & County of San Francisco': 'SF Public Utilities Commission', 'Long Island Power Authority': 'PSEG Long Island (LIPA)', 'Dominion Energy South Carolina, Inc': 'Dominion Energy South Carolina', 'Evergy Kansas Central, Inc': 'Evergy', 'Evergy Metro': 'Evergy', 'Salt River Project': 'SRP', 'Nevada Power Co': 'NV Energy', 'Sierra Pacific Power Co': 'NV Energy', 'Portland General Electric Co': 'Portland General Electric', 'City of Memphis': 'MLGW (Memphis Light, Gas & Water)', 'Entergy Arkansas LLC': 'Entergy Arkansas', 'Entergy Louisiana LLC': 'Entergy Louisiana', 'Entergy Texas Inc.': 'Entergy Texas', 'Entergy Mississippi LLC': 'Entergy Mississippi', 'MidAmerican Energy Co': 'MidAmerican Energy', 'Interstate Power and Light Co': 'Alliant Energy (IPL)', 'Wisconsin Power & Light Co': 'Alliant Energy (WPL)', 'Wisconsin Electric Power Co': 'We Energies', 'Oklahoma Gas & Electric Co': 'OG&E', 'Public Service Co of Oklahoma': 'PSO', 'Southwestern Electric Power Co': 'SWEPCO', 'Kentucky Utilities Co': 'Kentucky Utilities (LG&E/KU)', 'Monongahela Power Co': 'Mon Power', 'West Penn Power Company': 'West Penn Power', 'Pennsylvania Electric Co': 'Penelec', 'Metropolitan Edison Co': 'Met-Ed', 'New York State Elec & Gas Corp': 'NYSEG', 'Central Maine Power Co': 'Central Maine Power', 'Green Mountain Power Corp': 'Green Mountain Power', 'Delmarva Power': 'Delmarva Power', 'Avista Corp': 'Avista', 'NorthWestern Energy LLC - (MT)': 'NorthWestern Energy', 'Otter Tail Power Co': 'Otter Tail Power', 'Dayton Power & Light Co': 'AES Ohio', 'Indiana Michigan Power Co': 'Indiana Michigan Power', 'Kentucky Power Co': 'Kentucky Power', 'Duquesne Light Co': 'Duquesne Light', 'PPL Electric Utilities Corp': 'PPL Electric' };
 const uName = u => ALIAS[u.name] || u.name.replace(/\s*-\s*\([A-Z]{2}\)$/, '');
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+// guided tour state (the tour itself is further down)
+const T = { on: false, i: 0, steps: [], saved: null, busy: false, last: null, min: false };
 function nearestZip(lat, lon) { let best = null, bd = 1e9; for (const d of Object.keys(ZIPS)) for (const [z, r] of Object.entries(ZIPS[d])) { const dd = (r[0] - lat) ** 2 + ((r[1] - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (dd < bd) { bd = dd; best = { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3] }; } } return best; }
 
 // ---------- state ----------
@@ -242,12 +244,14 @@ function sizeTerrain(z, rv) {
   S.tiles.forEach(t => t.imgs.forEach(im => { im.style.left = t.c * T * z + 'px'; im.style.top = t.r * T * z + 'px'; im.style.width = t.w * z + 'px'; im.style.height = t.h * z + 'px'; }));
 }
 function render() {
-  if (!S.region) return; if (atFit()) S.rmode = true; const z = S.zoom, rv = isRV(), R = S.region;
+  if (!S.region) return; if (atFit()) S.rmode = true;
+  if (S.rmode && !atFit() && S.zoom >= S.lv[S.lv.length - 1] && !T.on) { S.rmode = false; S.selRegion = null; toast('Zoomed all the way in, so showing power plants again'); }
+  const z = S.zoom, rv = isRV(), R = S.region;
   const sw = Math.round(W * z), sh = Math.round(H * z);
   scene.style.width = sw + 'px'; scene.style.height = sh + 'px';
   sizeTerrain(z, atFit()); box.classList.toggle('rv', rv); $('#scope').hidden = rv; $('#rlegend').hidden = !rv;
   $('#zread').textContent = atFit() ? (S.wname === 'L48' ? 'US' : S.wname) : z + '×';
-  const rb = $('#rvBtn'); rb.classList.toggle('on', rv); rb.setAttribute('aria-pressed', rv); rb.title = rv ? 'Regions mode is on: tap to see power plants again' : 'Regions mode: shade the map by grid region';
+  const rb = $('#rvBtn'); if (rv && !rb.classList.contains('on')) { rb.classList.remove('pulse'); void rb.offsetWidth; rb.classList.add('pulse'); } rb.classList.toggle('on', rv); rb.setAttribute('aria-pressed', rv); rb.title = rv ? 'Regions mode is on: tap to see power plants again' : 'Regions mode: shade the map by grid region';
   if (rv) return renderRegions(z, sw, sh);
   const L = layout(z), s = L.s;
   // labels
@@ -607,7 +611,6 @@ function renderRegion(code) {
 // walks a visitor from the whole country down to their house, their biggest supplier, the mix and the cost, then puts
 // everything back the way it was. Offered every time a ZIP is entered, unless "Don't ask again" (or the About switch) turned
 // that off; "Take the tour" in About and ?tour always work.
-const T = { on: false, i: 0, steps: [], saved: null, busy: false, last: null, min: false };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function maybeTour() {
   if (T.on || !S.region || $('#app').hidden) return;
@@ -638,15 +641,18 @@ function tourSteps() {
   st.push({ title: 'Your grid region', target: () => phone() ? ['#pQuery .qhead', '#pQuery .mixbar', '#pQuery .rrow'] : ['#pQuery .qhead', '#pQuery .mixbar', '#pQuery .rrow', '#pQuery .facts'], also: ['.rlbl.you'], scrollTop: '#pQuery',
     go: async () => { selectRegion(code); },
     text: `You're in ${rn}${gm.length ? `, mostly ${gm.join(' and ')}` : ''}. ${hasImp ? `About ${pctTxt(F.imp)} of its power is imported.` : F && F.island ? 'It\'s an island grid.' : 'It makes nearly all its own power.'}` });
-  st.push({ title: 'Your home', target: ['.plant[aria-label="Your home"]', '.you'], pad: 10,
+  st.push({ title: 'Your home', target: ['.plant[aria-label="Your home"]', '.you'], pad: 10, also: ['#zin', '#zout'],
     go: async () => { closeSheets(); S.selRegion = null; S.rmode = false; S.scope = 'r'; S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); },
-    text: '"YOU" is your home. The buildings around it are real power plants in your region, drawn by fuel.' });
+    text: '"YOU" is your home. The buildings around it are real power plants in your region. Pinch, or use + and −, to zoom in and out.' });
   st.push({ title: 'Imported or not', target: ['#scope', '#hint'], also: ['.plant.imp'],
     go: async () => { setScope('i'); if (!phone() && S.lv.includes(1.5) && S.zoom > 1.5) { S.zoom = 1.5; render(); centerOn(...S.region.home); } },
     text: hasImp ? `Your region also imports power from ${fromTxt}. "+ Imports" shows those plants in blue.` : '"+ Imports" adds plants in regions that send you power, in blue. "All" adds the rest, grayed out.' });
   if (top) st.push({ title: 'Your biggest supplier', target: ['#pQuery .supbox'], also: ['.plant.sel'], scrollTop: '#pQuery',
     go: async () => { select(top[0].i); await wait(80); await showPlant(top[0]); },
     text: `${shortName(top[0].name)} supplies about ${sharePct(top[1].v)} of your power, more than any other plant. Tap any building for details.` });
+  if (top) st.push({ title: 'Plant details', target: ['#pQuery .facts', '#pQuery .links'], scrollTo: '#pQuery .facts', tall: true,
+    go: async () => { if (S.sel !== top[0].i) { select(top[0].i); await wait(80); await showPlant(top[0]); } },
+    text: `Below that: size, 2023 output, distance, age and operator, then links to ${shortName(top[0].name)} on Google Maps, in EIA's records and more.` });
   if (topImp && topImp !== top) st.push({ title: 'An imported supplier', target: ['#pQuery .supbox'], also: ['.plant.sel'], scrollTop: '#pQuery',
     go: async () => { if (S.scope === 'r') setScope('i'); select(topImp[0].i); await wait(80); await showPlant(topImp[0]); },
     text: `${shortName(topImp[0].name)} is in ${RSHORT[topImp[0].rg] || topImp[0].rg}, outside your region, but sends you about ${sharePct(topImp[1].v)} through imports.` });
@@ -673,7 +679,7 @@ function tourRestore() {
   if (S.scope !== sv.scope) setScope(sv.scope); setTab('mix'); buildMix(); closeSheets(); render(); renderQuery(); centerOn(...S.region.home);
   const pan = $('#pMix'); if (pan) pan.scrollTop = 0; $('#side').scrollTop = 0; }
 function endTour(restore) {
-  if (!T.on) return; noteAsk(); T.on = false; $('#tour').hidden = true; document.body.classList.remove('touring'); document.removeEventListener('keydown', tourKey);
+  if (!T.on) return; noteAsk(); T.on = false; $('#tour').hidden = true; document.body.classList.remove('touring', 'tourtall'); document.removeEventListener('keydown', tourKey);
   if (restore) tourRestore(); T.saved = null; }
 function tourKey(e) { if (e.key === 'Escape') endTour(T.i > 0); else if (e.key === 'ArrowRight' && !T.busy) $('#tourNext').click(); else if (e.key === 'ArrowLeft' && !T.busy && T.i > 1) $('#tourBack').click(); }
 function setMin(on) { T.min = on; $('#tourCard').classList.toggle('min', on); $('#tourMin').textContent = on ? 'Show' : 'Hide'; $('#tourMin').setAttribute('aria-expanded', !on); T.last = null; }
@@ -715,9 +721,11 @@ function tourFollow() { if (!T.on) return; placeTour(false); requestAnimationFra
 async function showStep() {
   const st = T.steps[T.i], n = T.steps.length - 1; T.busy = true;
   $('#tourNext').disabled = $('#tourBack').disabled = true; $('#tourCard').classList.add('fading');
+  document.body.classList.toggle('tourtall', !!st.tall);
   if (st.go) { await st.go(); await wait(phone() ? 380 : 250); }
   if (st.scrollTop) { const pan = $(st.scrollTop), t = document.querySelector(sels(st.target)[0]);
     if (t && !phone()) t.scrollIntoView({ block: 'nearest' }); else if (pan) pan.scrollTop = 0; await wait(60); }
+  if (st.scrollTo) { const t = document.querySelector(st.scrollTo); if (t) t.scrollIntoView({ block: 'start' }); await wait(80); }
   $('#tourStep').textContent = st.welcome ? 'Welcome' : `Tour · ${T.i} of ${n} · ${st.title}`;
   $('#tourTitle').textContent = st.title; $('#tourText').textContent = st.text;
   $('#tourExtra').replaceChildren(...(st.extra ? [st.extra()] : []));
