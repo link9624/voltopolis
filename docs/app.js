@@ -134,7 +134,8 @@ function openPlace(p, keep) {
   closeSheets();
   requestAnimationFrame(() => centerOn(S.home[0], S.home[1]));
   if (us.length > 1 && !saved) setTimeout(openPicker, 350);
-  setTimeout(maybeTour, 900);
+  // every newly entered ZIP offers the tour (unless they asked not to be asked)
+  if (!keep) setTimeout(() => { if (T.on) endTour(false); setTimeout(maybeTour, 900); }, 0);
 }
 function applyUtil(u, first) {
   const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0] || null;
@@ -603,8 +604,9 @@ function renderRegion(code) {
     el('p', { class: 'fine', text: 'Color on the map = the biggest source. Mix: EPA eGRID2023, electricity generated inside the region in 2023.' }));
 }
 // ---------- guided tour ----------
-// walks a new visitor from the whole country down to their house, their biggest supplier, the mix and the cost, then puts
-// everything back the way it was. Shown once (unless "Take the tour" or ?tour); "I've been here before" skips it for good.
+// walks a visitor from the whole country down to their house, their biggest supplier, the mix and the cost, then puts
+// everything back the way it was. Offered every time a ZIP is entered, unless "Don't ask again" (or the About switch) turned
+// that off; "Take the tour" in About and ?tour always work.
 const T = { on: false, i: 0, steps: [], saved: null, busy: false, last: null, min: false };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function maybeTour() {
@@ -612,7 +614,7 @@ function maybeTour() {
   if (!$('#picker').hidden) { setTimeout(maybeTour, 500); return; }  // let them pick their power company first
   const forced = /[?&]tour\b/.test(location.search);
   if (forced) history.replaceState(null, '', location.pathname + location.hash);
-  if (store.get('vp-toured') && !forced) return;
+  if (store.get('vp-tour-off') === '1' && !forced) return;
   startTour(true); }
 // each step: what to do to the app (go), what to outline (target), what else must stay visible (also), and a line or two of text
 function tourSteps() {
@@ -628,7 +630,8 @@ function tourSteps() {
     if (!phone()) return; const sp = $('.plant.sel'); if (!sp) return; const r = sp.getBoundingClientRect(), sheetTop = $('#side').getBoundingClientRect().top;
     box.scrollTop += r.bottom - (sheetTop - 14); };
   const st = [];
-  st.push({ title: 'Welcome to Voltopolis', welcome: true, text: `See where the power in ZIP ${zip} comes from and what it costs. Take a one-minute tour?` });
+  st.push({ title: 'Welcome to Voltopolis', welcome: true, text: `See where the power in ZIP ${zip} comes from and what it costs. Take a one-minute tour?`,
+    extra: () => el('label', { class: 'chk tourask' }, [el('input', { type: 'checkbox', id: 'tourOff' }), el('span', { text: 'Don\'t ask again when I enter a ZIP' })]) });
   st.push({ title: 'The big picture', target: ['#rlegend'], also: ['#ov path.rg'],
     go: async () => { closeSheets(); S.sel = null; S.selRegion = null; S.filter = null; S.rmode = true; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2); },
     text: 'The US grid is split into regions that share power, each colored by its biggest source. Tap a region to see its mix.' });
@@ -670,7 +673,7 @@ function tourRestore() {
   if (S.scope !== sv.scope) setScope(sv.scope); setTab('mix'); buildMix(); closeSheets(); render(); renderQuery(); centerOn(...S.region.home);
   const pan = $('#pMix'); if (pan) pan.scrollTop = 0; $('#side').scrollTop = 0; }
 function endTour(restore) {
-  if (!T.on) return; store.set('vp-toured', '1'); T.on = false; $('#tour').hidden = true; document.body.classList.remove('touring'); document.removeEventListener('keydown', tourKey);
+  if (!T.on) return; noteAsk(); T.on = false; $('#tour').hidden = true; document.body.classList.remove('touring'); document.removeEventListener('keydown', tourKey);
   if (restore) tourRestore(); T.saved = null; }
 function tourKey(e) { if (e.key === 'Escape') endTour(T.i > 0); else if (e.key === 'ArrowRight' && !T.busy) $('#tourNext').click(); else if (e.key === 'ArrowLeft' && !T.busy && T.i > 1) $('#tourBack').click(); }
 function setMin(on) { T.min = on; $('#tourCard').classList.toggle('min', on); $('#tourMin').textContent = on ? 'Show' : 'Hide'; $('#tourMin').setAttribute('aria-expanded', !on); T.last = null; }
@@ -719,13 +722,18 @@ async function showStep() {
   $('#tourTitle').textContent = st.title; $('#tourText').textContent = st.text;
   $('#tourExtra').replaceChildren(...(st.extra ? [st.extra()] : []));
   $('#tourDots').replaceChildren(...(st.welcome ? [] : T.steps.slice(1).map((_, k) => el('i', { class: k + 1 === T.i ? 'on' : k + 1 < T.i ? 'past' : '' }))));
-  $('#tourBack').textContent = st.welcome ? 'I\'ve been here before' : 'Back'; $('#tourBack').hidden = !st.welcome && T.i <= 1;
+  $('#tourBack').textContent = st.welcome ? 'Not now' : 'Back'; $('#tourBack').hidden = !st.welcome && T.i <= 1;
   $('#tourNext').textContent = st.welcome ? 'Show me around' : st.done ? 'Done' : 'Next';
   $('#tourX').setAttribute('aria-label', st.welcome ? 'Close' : 'Skip the tour'); $('#tourMin').hidden = !!st.welcome || !!st.done;
   if (st.welcome || st.done) setMin(false);
   placeTour(true); $('#tourCard').classList.remove('fading');
   $('#tourNext').disabled = $('#tourBack').disabled = false; T.busy = false; if (!T.min) $('#tourNext').focus({ preventScroll: true }); }
-$('#tourNext').addEventListener('click', () => { if (T.busy) return; const st = T.steps[T.i]; if (st.done) { endTour(false); return; } T.i++; showStep(); });
+// "Don't ask again" on the welcome card, and the same switch in About
+function noteAsk() { const c = $('#tourOff'); if (c && c.checked) { store.set('vp-tour-off', '1'); syncAsk(); } }
+function syncAsk() { const a = $('#tourAsk'); if (a) a.checked = store.get('vp-tour-off') !== '1'; }
+$('#tourAsk').addEventListener('change', e => store.set('vp-tour-off', e.target.checked ? '0' : '1'));
+syncAsk();
+$('#tourNext').addEventListener('click', () => { if (T.busy) return; const st = T.steps[T.i]; if (st.welcome) noteAsk(); if (st.done) { endTour(false); return; } T.i++; showStep(); });
 $('#tourBack').addEventListener('click', () => { if (T.busy) return; if (T.steps[T.i].welcome) { endTour(false); return; } if (T.i > 1) { T.i--; showStep(); } });
 $('#tourX').addEventListener('click', () => endTour(T.i > 0));
 // hide the card to see what's under it: the Hide button, its title bar when hidden, or a tap on the dimmed screen

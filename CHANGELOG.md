@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.7.2 — 2026-11-28
+
+- **The tour is offered every time you enter a ZIP**, not just the first time. That includes a reload or a shared link. The welcome card now has **Not now** (closes it this time), **Show me around**, and a **Don't ask again when I enter a ZIP** checkbox. Finishing or skipping the tour no longer turns the offer off; only that checkbox does.
+- About has a matching **Offer the tour when I enter a ZIP** switch to turn it back on. **Take the tour** in About and `?tour` always work.
+- Entering a new ZIP while the tour is running closes the tour first.
+- `tourcheck.py` checks the offer comes back for the next ZIP, plus "Not now", "Don't ask again" and the About switch.
+
 ## 0.7.1 — 2026-11-28
 
 - **Data sources pop-up.** Every source in one list, with links and a line on what each is used for: plants and grid regions, imported power, prices and the map. Open it from the end of the tour ("Learn more about the sources"), from About, from the new "About & tour · Data sources" links at the bottom of Your power, or from the start screen.

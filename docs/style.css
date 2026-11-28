@@ -353,3 +353,4 @@ a.ver { color: inherit; }
 #tourExtra .btn { width: 100%; min-height: 38px; }
 /* phones: during the tour the panel sits lower so the card fits above it */
 @media (max-width: 760px) { body.touring aside#side { max-height: 54%; } }
+.tourask { font-size: 13px; font-weight: 400; min-height: 28px; }
