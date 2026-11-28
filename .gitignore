@@ -1,0 +1,16 @@
+# dependencies
+node_modules/
+
+# raw source data used by tools/ (large; download it yourself, see README)
+tools/raw/
+*.xlsx
+
+# tool scratch output
+tools/out/
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

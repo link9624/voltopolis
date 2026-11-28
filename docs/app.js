@@ -1,0 +1,345 @@
+(() => {
+'use strict';
+// ---------- constants ----------
+let W = 680, MH = 420; const SLAB = 10, K = 64, TILT = 0.72;
+const LEVELS = [0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4];
+const SCALE = { 0.75: 0.5, 1: 0.5, 1.5: 0.75, 2: 1, 2.5: 1, 3: 1, 3.5: 1.5, 4: 1.5 };
+const MAX_SPRITES = 70, LINES = 12;
+const FUELS = {
+  gas: { l: 'Natural gas', c: '#ff9f3f', sp: 'gas' }, coal: { l: 'Coal', c: '#6e6259', sp: 'coal' }, nuclear: { l: 'Nuclear', c: '#9b7bea', sp: 'nuclear', wk: 'nuclear generating station' },
+  hydro: { l: 'Hydro', c: '#3a8fd6', sp: 'hydro', wk: 'dam' }, wind: { l: 'Wind', c: '#22c3b0', sp: 'wind', wk: 'wind farm' }, solar: { l: 'Solar', c: '#f2c418', sp: 'solar', wk: 'solar farm' },
+  oil: { l: 'Oil', c: '#9b2f45', sp: 'oil' }, biomass: { l: 'Biomass', c: '#5aa04a', sp: 'biomass' }, waste: { l: 'Waste-to-energy', c: '#c77d9a', sp: 'waste' },
+  geo: { l: 'Geothermal', c: '#e2563b', sp: 'geo' }, other: { l: 'Other fossil fuel', c: '#8a7f8f', sp: 'gas' }, storage: { l: 'Battery storage', c: '#7fd6e8', sp: 'storage' }
+};
+const MIXGROUP = { gas: 'gas', coal: 'coal', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar', oil: 'oil', biomass: 'other', waste: 'other', geo: 'other', other: 'other', storage: null };
+const GROUPS = { gas: { l: 'Natural gas', c: '#ff9f3f', sp: 'gas' }, coal: { l: 'Coal', c: '#6e6259', sp: 'coal' }, nuclear: { l: 'Nuclear', c: '#9b7bea', sp: 'nuclear' }, hydro: { l: 'Hydro', c: '#3a8fd6', sp: 'hydro', wk: 'dam' }, wind: { l: 'Wind', c: '#22c3b0', sp: 'wind', wk: 'wind farm' }, solar: { l: 'Solar', c: '#f2c418', sp: 'solar', wk: 'solar farm' }, oil: { l: 'Oil', c: '#9b2f45', sp: 'oil' }, other: { l: 'Biomass, geothermal & other', c: '#5aa04a', sp: 'biomass' } };
+const LINE_COLOR = { gas: '#ff9f3f', coal: '#2a2730', nuclear: '#c4b0ff', hydro: '#7fc2ff', wind: '#5ff0dc', solar: '#ffd23f', oil: '#c0405c', other: '#8be07a' };
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, kids = []) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); } kids.forEach(k => e.append(k)); return e; };
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const hav = (a, b, c, d) => { const R = 3958.8, t = Math.PI / 180, dl = (c - a) * t, dn = (d - b) * t; const h = Math.sin(dl / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); };
+const phone = () => matchMedia('(max-width: 760px)').matches;
+
+// ---------- data ----------
+let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null; const ZIPS = {};
+const loadJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
+const fontsReady = document.fonts ? Promise.all([document.fonts.load('700 16px "Pixelify Sans"'), document.fonts.load('600 14px "Pixelify Sans"'), document.fonts.load('16px VT323')]).catch(() => {}) : Promise.resolve();
+const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), fontsReady]).then(([g, p, rg, u, b]) => {
+  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u;
+  PLANTS = p.plants.map(([name, fuel, mw, lat, lon, gwh, owner, year, ri, eia, st], i) => ({ i, name, fuel, mw, lat, lon, gwh, owner, year, rg: p.regions[ri], eia, st }));
+  PLANTS.source = p.source; return true; });
+async function lookupZip(z) { const d = z[0]; if (!ZIPS[d]) ZIPS[d] = await loadJSON('data/zips/' + d + '.json'); const r = ZIPS[d][z];
+  return r ? { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3], utils: (r[4] || []).map(([id, rg, pred]) => ({ id, rg, pred: !!pred, name: UTILS[id] || 'Utility #' + id })) } : null; }
+// point-in-polygon fallback when a ZIP has no utility record
+function regionAt(lon, lat) { const inRing = (r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) c = !c; } return c; };
+  for (const [code, R] of Object.entries(REGIONS)) for (const poly of R.geo || []) if (inRing(poly[0]) && !poly.slice(1).some(inRing)) return code; return null; }
+const ALIAS = { 'Virginia Electric & Power Co': 'Dominion Energy Virginia', 'Northern Virginia Elec Coop': 'NOVEC', 'Consolidated Edison Co-NY Inc': 'Con Edison', 'Commonwealth Edison Co': 'ComEd', 'Public Service Co of Colorado': 'Xcel Energy', 'Northern States Power Co - Minnesota': 'Xcel Energy', 'Pacific Gas & Electric Co.': 'PG&E', 'Southern California Edison Co': 'Southern California Edison', 'San Diego Gas & Electric Co': 'SDG&E', 'Florida Power & Light Co': 'Florida Power & Light (FPL)', 'Duke Energy Carolinas, LLC': 'Duke Energy Carolinas', 'Duke Energy Progress - (NC)': 'Duke Energy Progress', 'Duke Energy Florida, LLC': 'Duke Energy Florida', 'Duke Energy Indiana, LLC': 'Duke Energy Indiana', 'Arizona Public Service Co': 'APS', 'City of Seattle - (WA)': 'Seattle City Light', 'Puget Sound Energy Inc': 'Puget Sound Energy', 'Hawaiian Electric Co Inc': 'Hawaiian Electric', 'CenterPoint Energy Houston Electric LLC': 'CenterPoint Energy', 'Oncor Electric Delivery [Energy Future Holdings Corp]': 'Oncor', 'PECO Energy Co': 'PECO', 'Baltimore Gas & Electric Co': 'BGE', 'Potomac Electric Power Co': 'Pepco', 'Los Angeles Department of Water & Power': 'LADWP', 'DTE Electric Company': 'DTE Energy', 'Consumers Energy Co - (MI)': 'Consumers Energy', 'Union Electric Co - (MO)': 'Ameren Missouri', 'Ameren Illinois Company': 'Ameren Illinois', 'Niagara Mohawk Power Corp.': 'National Grid (NY)', 'Massachusetts Electric Co': 'National Grid (MA)', 'NSTAR Electric Company': 'Eversource (MA)', 'Connecticut Light & Power Co': 'Eversource (CT)', 'Public Service Co of NH': 'Eversource (NH)', 'Public Service Elec & Gas Co': 'PSE&G', 'Jersey Central Power & Lt Co': 'JCP&L', 'Ohio Edison Co': 'Ohio Edison', 'Appalachian Power Co': 'Appalachian Power', 'Ohio Power Co': 'AEP Ohio', 'Tennessee Valley Authority': 'TVA', 'Georgia Power Co': 'Georgia Power', 'Alabama Power Co': 'Alabama Power', 'PacifiCorp': 'PacifiCorp (Pacific Power / Rocky Mountain Power)', 'City & County of San Francisco': 'SF Public Utilities Commission', 'Long Island Power Authority': 'PSEG Long Island (LIPA)', 'Dominion Energy South Carolina, Inc': 'Dominion Energy South Carolina', 'Evergy Kansas Central, Inc': 'Evergy', 'Evergy Metro': 'Evergy', 'Salt River Project': 'SRP', 'Nevada Power Co': 'NV Energy', 'Sierra Pacific Power Co': 'NV Energy', 'Portland General Electric Co': 'Portland General Electric', 'City of Memphis': 'MLGW (Memphis Light, Gas & Water)', 'Entergy Arkansas LLC': 'Entergy Arkansas', 'Entergy Louisiana LLC': 'Entergy Louisiana', 'Entergy Texas Inc.': 'Entergy Texas', 'Entergy Mississippi LLC': 'Entergy Mississippi', 'MidAmerican Energy Co': 'MidAmerican Energy', 'Interstate Power and Light Co': 'Alliant Energy (IPL)', 'Wisconsin Power & Light Co': 'Alliant Energy (WPL)', 'Wisconsin Electric Power Co': 'We Energies', 'Oklahoma Gas & Electric Co': 'OG&E', 'Public Service Co of Oklahoma': 'PSO', 'Southwestern Electric Power Co': 'SWEPCO', 'Kentucky Utilities Co': 'Kentucky Utilities (LG&E/KU)', 'Monongahela Power Co': 'Mon Power', 'West Penn Power Company': 'West Penn Power', 'Pennsylvania Electric Co': 'Penelec', 'Metropolitan Edison Co': 'Met-Ed', 'New York State Elec & Gas Corp': 'NYSEG', 'Central Maine Power Co': 'Central Maine Power', 'Green Mountain Power Corp': 'Green Mountain Power', 'Delmarva Power': 'Delmarva Power', 'Avista Corp': 'Avista', 'NorthWestern Energy LLC - (MT)': 'NorthWestern Energy', 'Otter Tail Power Co': 'Otter Tail Power', 'Dayton Power & Light Co': 'AES Ohio', 'Indiana Michigan Power Co': 'Indiana Michigan Power', 'Kentucky Power Co': 'Kentucky Power', 'Duquesne Light Co': 'Duquesne Light', 'PPL Electric Utilities Corp': 'PPL Electric' };
+const uName = u => ALIAS[u.name] || u.name.replace(/\s*-\s*\([A-Z]{2}\)$/, '');
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+function nearestZip(lat, lon) { let best = null, bd = 1e9; for (const d of Object.keys(ZIPS)) for (const [z, r] of Object.entries(ZIPS[d])) { const dd = (r[0] - lat) ** 2 + ((r[1] - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (dd < bd) { bd = dd; best = { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3] }; } } return best; }
+
+// ---------- state ----------
+const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, filter: null, lines: true, names: true, anim: true, region: null, layouts: {}, terr: null, frame: 0 };
+
+// ---------- start screen ----------
+const zipForm = $('#zipForm'), zipIn = $('#zip'), zipMsg = $('#zipMsg');
+zipForm.addEventListener('submit', e => { e.preventDefault(); go(zipIn.value.trim()); });
+document.querySelectorAll('[data-zip]').forEach(b => b.addEventListener('click', () => go(b.dataset.zip)));
+$('#locBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) { zipMsg.textContent = 'Location is not available in this browser.'; return; }
+  zipMsg.textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(async pos => { const { latitude: la, longitude: lo } = pos.coords; await Promise.all('0123456789'.split('').map(d => ZIPS[d] ? 0 : loadJSON('data/zips/' + d + '.json').then(j => { ZIPS[d] = j; })));
+    const z = nearestZip(la, lo); if (!z || hav(la, lo, z.lat, z.lon) > 60) { zipMsg.textContent = 'That location looks outside the US.'; return; } zipMsg.textContent = ''; go(z.zip); },
+  () => { zipMsg.textContent = 'Could not get your location. Type a ZIP instead.'; }, { timeout: 10000 }); });
+async function go(z) {
+  if (!/^\d{5}$/.test(z)) { zipMsg.textContent = 'Enter a 5-digit ZIP code.'; return; }
+  zipMsg.textContent = 'Building your map…';
+  try { await base; const p = await lookupZip(z); if (!p) { zipMsg.textContent = 'ZIP ' + z + ' not found.'; return; } zipMsg.textContent = ''; openPlace(p); if (location.hash !== '#' + z) history.replaceState(null, '', '#' + z); }
+  catch (e) { zipMsg.textContent = 'Could not load data (' + e.message + ').'; }
+}
+$('#zipBtn').addEventListener('click', () => { $('#app').hidden = true; $('#start').hidden = false; zipIn.value = S.place ? S.place.zip : ''; zipIn.focus(); });
+
+// US background on the start screen
+base.then(() => { const r = Terrain.render(GEO, STATES, { lon0: -96.5, lat0: 38.5, K: 7.2, TILT: 0.8, W: 420, H: 230 }, 0); const c = $('#usbg'); c.width = r.W; c.height = r.H;
+  c.getContext('2d').putImageData(new ImageData(r.frames[0], r.W, r.H), 0, 0); }).catch(() => {});
+
+// ---------- open a place ----------
+function openPlace(p, keep) {
+  const ph = phone(); W = ph ? 560 : 680; MH = ph ? 600 : 420;
+  S.place = p; if (!keep) { S.sel = null; S.filter = null; } S.layouts = {}; S.zoom = ph ? 1.5 : 2;
+  $('#start').hidden = true; $('#app').hidden = false;
+  $('#zipLbl').textContent = p.zip; $('#cityLbl').textContent = p.city + ', ' + p.st;
+  document.title = 'Voltopolis — ' + p.city + ', ' + p.st;
+  const kk = p.lat < 23 && p.lon < -150 ? 150 : p.lat > 51 ? 36 : K;
+  const view = { lon0: p.lon, lat0: p.lat, K: kk, TILT, W, H: MH };
+  S.terr = Terrain.render(GEO, STATES, view, SLAB);
+  const pr = S.terr.proj; const [bx0, by0, bx1, by1] = pr.bbox();
+  // nearby plants (distance + map position), region-independent
+  const reg = [];
+  for (const pl of PLANTS) { const d = hav(p.lat, p.lon, pl.lat, pl.lon); const [x, y] = pr.fwd(pl.lon, pl.lat); const inView = x > 6 && y > 6 && x < W - 6 && y < MH - 6;
+    if (!inView && d > 1500) continue; reg.push({ ...pl, d, x, y, inView }); }
+  S.near = reg; S.home = pr.fwd(p.lon, p.lat);
+  // terrain canvas
+  const cv = $('#terrain'); cv.width = W; cv.height = MH + SLAB; S.ctx = cv.getContext('2d'); S.imgs = S.terr.frames.map(f => new ImageData(f, W, MH + SLAB)); S.ctx.putImageData(S.imgs[0], 0, 0);
+  // power company -> grid region
+  const saved = store.get('gs-util-' + p.zip), us = p.utils;
+  let u = null; if (saved === 'unsure') u = null; else if (saved) u = us.find(x => String(x.id) === saved) || null;
+  S.utilUnsure = saved === 'unsure';
+  applyUtil(u, true);
+  closeSheets();
+  requestAnimationFrame(() => centerOn(S.home[0], S.home[1]));
+  if (us.length > 1 && !saved) setTimeout(openPicker, 350);
+}
+function applyUtil(u, first) {
+  const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0] || null;
+  S.util = u; const eff = u || pred; S.rcode = eff ? eff.rg : regionAt(p.lon, p.lat);
+  const code = S.rcode, R = REGIONS[code] || null;
+  const reg = S.near.filter(r => r.rg === code || r.inView);
+  const inRegion = S.near.filter(r => r.rg === code && MIXGROUP[r.fuel]);
+  const totGwh = inRegion.reduce((a, r) => a + Math.max(0, r.gwh), 0) || 1;
+  S.near.forEach(r => { r.share = r.rg === code && MIXGROUP[r.fuel] ? Math.max(0, r.gwh) / totGwh : 0; r.inRegion = r.rg === code; });
+  const mix = {}; if (R) for (const [k, v] of Object.entries(R.mix)) { const g = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' }[k] || 'other'; mix[g] = (mix[g] || 0) + v / 100; }
+  const inView = S.near.filter(r => r.inView);
+  const score = r => (r.fuel === 'storage' ? r.mw * 1.5 : Math.max(0, r.gwh)) / (1 + Math.pow(r.d / 110, 1.5)) * (r.inRegion ? 1.6 : 1) + r.mw * 0.05;
+  const top = inRegion.slice().sort((a, b) => b.gwh - a.gwh).slice(0, LINES);
+  const topIn = top.filter(r => r.inView), topSet = new Set(topIn.map(r => r.i));
+  const cand = topIn.concat(inView.filter(r => !topSet.has(r.i)).sort((a, b) => score(b) - score(a))).slice(0, MAX_SPRITES);
+  S.region = { reg, inView, inRegion, cand, top, topIds: new Set(top.map(r => r.i)), mix, code, R, home: S.home };
+  S.layouts = {}; S.outline = null;
+  buildMix(); buildLegend(); render(); renderQuery();
+}
+clearInterval(S.wt); S.wt = setInterval(() => { if (!S.imgs || !S.anim || document.hidden) return; S.frame = (S.frame + 1) % 3; S.ctx.putImageData(S.imgs[S.frame], 0, 0); }, 450);
+
+// ---------- layout (collision-free, per zoom) ----------
+const measure = (() => { const sp = document.createElement('span'), cache = new Map(); sp.style.cssText = 'position:absolute;left:-9999px;top:-9999px;white-space:nowrap;visibility:hidden'; document.body.append(sp);
+  return (t, font) => { const k = font + '|' + t; if (cache.has(k)) return cache.get(k); sp.style.font = font; sp.textContent = t; const w = sp.getBoundingClientRect().width; cache.set(k, w); return w; }; })();
+const hit = (a, b, pad) => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad;
+function layout(z) {
+  const key = z + (phone() ? 'p' : 'd'); if (S.layouts[key]) return S.layouts[key];
+  const s = SCALE[z], showNames = s >= 0.75, tagFs = phone() ? 15 : 17, R = S.region, T = S.terr, isMax = z === LEVELS[LEVELS.length - 1];
+  const tagFont = tagFs + 'px VT323, monospace', obst = [], states = [], cities = [];
+  const stFs = Math.max(10, Math.min(20, Math.round(5 + z * 4))), full = z >= 1.5;
+  const Wz = W * z, Hz = MH * z, placed = [], sw = 40 * s;
+  const inMap = b => b.x0 >= 2 && b.x1 <= Wz - 2 && b.y0 >= 2 && b.y1 <= Hz - 2;
+  const free = (b, padO = 2) => inMap(b) && !placed.some(q => hit(b, q.box, 3)) && !obst.some(o => hit(b, o, padO));
+  const ringsTo = (r0, r1, step, n) => { const out = []; for (let r = r0; r <= r1; r += step) for (let k = 0; k < n; k++) { const a = k / n * 2 * Math.PI; out.push([Math.cos(a) * r, Math.sin(a) * r * 0.8]); } return out; };
+  const near = ringsTo(4, Math.max(sw * 1.3, 26), 4, 16), far = ringsTo(Math.max(sw * 1.3, 26) + 4, isMax ? Math.max(sw * 7, 260) : Math.max(sw * 4, 90), 5, 24);
+  const find = (boxFn, tx, ty, offs) => { for (const [dx, dy] of offs) { const b = boxFn(tx + dx, ty + dy); if (free(b)) return { ax: tx + dx, ay: ty + dy, box: b }; } return null; };
+  // sprite footprint (+ optional label underneath)
+  const boxOf = (kind, ax, ay, label, font, fs) => { const bb = BBOX[kind] || [0, 10, 40, 62]; const left = ax - 20 * s, top = ay - 49 * s;
+    let b = { x0: left + (bb[0] + 3) * s, x1: left + (bb[2] - 3) * s, y0: top + bb[1] * s, y1: top + (bb[3] - 1) * s };
+    if (label) { const lw = measure(label, font) + 8; b = { x0: Math.min(b.x0, ax - lw / 2), x1: Math.max(b.x1, ax + lw / 2), y0: b.y0, y1: top + 62 * s + fs + 3 }; }
+    return b; };
+  // home first
+  const [hx, hy] = R.home; const hb = boxOf('home', hx * z, hy * z, null); hb.y0 -= 20;
+  placed.push({ home: true, ax: hx * z, ay: hy * z, tx: hx * z, ty: hy * z, box: hb, members: [] });
+  const ctFs = Math.max(11, Math.min(15, Math.round(9 + z * 1.5))), ctFont = `600 ${ctFs}px "Pixelify Sans", sans-serif`;
+  const placeCity = c => { const kind = c.tier === 1 ? 'metro' : 'town', tx = c.x * z, ty = c.y * z;
+    const spot = find((ax, ay) => boxOf(kind, ax, ay, c.n, ctFont, ctFs), tx, ty, [[0, 0]].concat(near.slice(0, c.tier === 1 ? 80 : 32)));
+    if (spot) { placed.push({ city: c, kind, tx, ty, ...spot, members: [] }); cities.push({ n: c.n, kind, ax: spot.ax, ay: spot.ay, x: spot.ax, y: spot.ay + 13 * s, fs: ctFs }); return; }
+    const w = measure(c.n, ctFont) + 6, b = { x0: tx - w / 2, x1: tx + w / 2, y0: ty - ctFs - 2, y1: ty + 2 }; // label only
+    if (free(b, 3)) { obst.push(b); cities.push({ n: c.n, kind: null, x: tx, y: ty - ctFs, fs: ctFs }); } };
+  const placePlant = p => { const tx = p.x * z, ty = p.y * z, label = showNames ? shortName(p.name) + ' +99' : null, kind = FUELS[p.fuel].sp;
+    const fn = (ax, ay) => boxOf(kind, ax, ay, label, tagFont, tagFs), isTop = R.topIds.has(p.i);
+    let spot = find(fn, tx, ty, [[0, 0]].concat(near));
+    let nq = null, nd = 1e9; placed.forEach(q => { if (!q.p) return; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } });
+    const close = nq && nd < Math.max(sw * 2.4, 40);
+    if (!spot && (isMax || (isTop && !close))) spot = find(fn, tx, ty, far); // at max zoom (and for top sources) look farther instead of merging
+    if (spot) { placed.push({ p, tx, ty, ...spot, members: [] }); return; }
+    if (nq && (isTop || isMax || close)) nq.members.push(p); };
+  const tiers = T.cityPx.filter(c => z >= 1.5 || c.tier === 1);
+  tiers.filter(c => c.tier === 1).forEach(placeCity);
+  // state names
+  T.stateLabels.forEach(l => { const n = full ? l.n : l.a, x = l.x * z, y = l.y * z, w = measure(n, `700 ${stFs}px "Pixelify Sans", sans-serif`) + n.length * 2 + 6;
+    const b = { x0: x - w / 2, x1: x + w / 2, y0: y - stFs / 2 - 2, y1: y + stFs / 2 + 2 }; if (hit(b, hb, 8) || obst.some(o => hit(b, o, 4)) || placed.some(q => q.city && hit(b, q.box, 4))) return; obst.push(b); states.push({ n, x, y, fs: stFs }); });
+  R.cand.filter(p => R.topIds.has(p.i)).forEach(placePlant);
+  R.cand.filter(p => !R.topIds.has(p.i)).forEach(placePlant);
+  tiers.filter(c => c.tier !== 1).forEach(placeCity);
+  const out = { z, s, isMax, showNames, tagFs, states, cities, placed, hidden: new Map() };
+  placed.forEach(q => q.members.forEach(m => out.hidden.set(m.i, q)));
+  return (S.layouts[key] = out);
+}
+function shortName(n) { let s = n.replace(/\([^)]*\)/g, ' ').replace(/\b(Generating|Generation|Electric|Energy|Power|Plant|Station|Facility|Center|Project|Solar Farm|Solar Project|Wind Farm|LLC|Inc\.?|Company|Co\.?|Partners|Units?|Cogeneration|Hydroelectric|Hydro Plant|Steam)\b/gi, '').replace(/\s{2,}/g, ' ').replace(/[\s,\-–]+$/, '').trim();
+  if (s.length < 3) s = n.replace(/\([^)]*\)/g, '').trim(); if (s.length > 16) s = s.slice(0, 15).trim() + '…'; return s; }
+
+// ---------- render map ----------
+const box = $('#box'), scene = $('#scene'), ov = $('#ov');
+function render() {
+  if (!S.region) return; const z = S.zoom, L = layout(z), s = L.s, R = S.region;
+  const sw = Math.round(W * z), sh = Math.round((MH + SLAB) * z);
+  scene.style.width = sw + 'px'; scene.style.height = sh + 'px';
+  const cv = $('#terrain'); cv.style.width = sw + 'px'; cv.style.height = sh + 'px';
+  $('#zread').textContent = z + '×';
+  // labels
+  const lb = $('#lbls'); lb.replaceChildren(...L.states.map(t => el('span', { class: 'lbl', text: t.n, style: `left:${t.x}px;top:${t.y}px;font-size:${t.fs}px` })),
+    ...L.cities.map(t => el('span', { class: 'lbl city' + (t.kind ? ' under' : ''), text: t.n, style: `left:${t.x}px;top:${t.y}px;font-size:${t.fs}px` })));
+  // overlay: flow lines + leaders + true-location dots
+  ov.setAttribute('width', sw); ov.setAttribute('height', sh); ov.setAttribute('viewBox', `0 0 ${sw} ${sh}`);
+  const ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
+  const kids = []; const [hx, hy] = R.home;
+  if (R.R && R.R.geo) { S.outline = S.outline || {}; if (!S.outline[z]) { const pr = S.terr.proj; let d = '';
+      for (const poly of R.R.geo) for (const ring of poly) { const pts = ring.map(([lo, la]) => pr.fwd(lo, la)); let xs = 1e9, xe = -1e9; pts.forEach(q => { xs = Math.min(xs, q[0]); xe = Math.max(xe, q[0]); });
+        if (xe < -50 || xs > W + 50) continue; d += 'M' + pts.map(q => (q[0] * z).toFixed(1) + ' ' + (q[1] * z).toFixed(1)).join('L') + 'Z'; }
+      S.outline[z] = d; }
+    if (S.outline[z]) { kids.push(mk('path', { d: S.outline[z], fill: 'none', stroke: '#14130f', 'stroke-width': 5, 'stroke-linejoin': 'round', opacity: 0.35 }), mk('path', { d: S.outline[z], fill: 'none', stroke: '#ff6f59', 'stroke-width': 2.5, 'stroke-dasharray': '8 5', 'stroke-linejoin': 'round' })); } }
+  if (S.lines) R.top.forEach(p => { const g = MIXGROUP[p.fuel]; if (!g) return; const dim = S.filter && S.filter !== g; const dash = Math.max(3, 3 * z);
+    const rep = L.hidden.get(p.i) || L.placed.find(q => q.p && q.p.i === p.i);
+    let ex, ey; if (rep) { ex = rep.ax; ey = rep.ay - 4 * s; } else { // off-map: clip to the map edge
+      const x0 = hx * z, y0 = hy * z, x1 = p.x * z, y1 = p.y * z; let t = 1; const Wz = W * z, Hz = MH * z;
+      if (x1 < 0) t = Math.min(t, (0 - x0) / (x1 - x0)); if (x1 > Wz) t = Math.min(t, (Wz - x0) / (x1 - x0)); if (y1 < 0) t = Math.min(t, (0 - y0) / (y1 - y0)); if (y1 > Hz) t = Math.min(t, (Hz - y0) / (y1 - y0));
+      ex = x0 + (x1 - x0) * t; ey = y0 + (y1 - y0) * t; }
+    kids.push(mk('path', { d: `M${ex} ${ey} L${hx * z} ${hy * z}`, class: 'flow', stroke: LINE_COLOR[g], 'stroke-width': Math.max(1.5, Math.min(5, 1 + p.share * 40)) * Math.max(1, z / 2), 'stroke-dasharray': `${dash} ${dash * 0.7}`, style: `--dash:${dash * 1.7}px`, opacity: dim ? 0.12 : 0.9 }));
+    if (!rep) { const a = Math.atan2(ey - hy * z, ex - hx * z), r = 7; kids.push(mk('path', { d: `M${ex} ${ey} L${ex - r * Math.cos(a - 0.5)} ${ey - r * Math.sin(a - 0.5)} M${ex} ${ey} L${ex - r * Math.cos(a + 0.5)} ${ey - r * Math.sin(a + 0.5)}`, stroke: LINE_COLOR[g], 'stroke-width': 3, fill: 'none', opacity: dim ? 0.12 : 0.9 })); } });
+  L.placed.forEach(q => { if (q.home || q.city) return; if (Math.abs(q.ax - q.tx) + Math.abs(q.ay - q.ty) > 4 * z) kids.push(mk('path', { d: `M${q.ax} ${q.ay + 2 * s} L${q.tx} ${q.ty}`, stroke: '#14130f', 'stroke-width': 1.5, 'stroke-dasharray': '2 2', fill: 'none' }));
+    [q.p].concat(q.members).forEach(m => { const d = Math.max(2, z * 1.5); kids.push(mk('rect', { x: m.x * z - d / 2, y: m.y * z - d / 2, width: d, height: d, fill: '#ffd23f', stroke: '#14130f', 'stroke-width': 0.8 })); }); });
+  ov.replaceChildren(...kids);
+  // sprites (back to front)
+  const selRep = S.sel != null ? (L.hidden.get(S.sel) || L.placed.find(q => q.p && q.p.i === S.sel)) : null;
+  const sp = [], tags = [];
+  L.placed.slice().sort((a, b) => a.ay - b.ay).forEach(q => {
+    if (q.city) { const w = 40 * s, h = 62 * s; sp.push(el('div', { class: 'citysp', style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, title: q.city.n }, [el('img', { src: S.anim ? `sprites/${q.kind}.gif` : `sprites/still/${q.kind}.png`, width: w, height: h, alt: '', draggable: 'false', style: `width:${w}px;height:${h}px` })])); return; }
+    const kind = q.home ? 'home' : FUELS[q.p.fuel].sp, w = 40 * s, h = 62 * s;
+    const grp = q.home ? [] : [q.p].concat(q.members);
+    const dim = S.filter && !q.home && !grp.some(m => MIXGROUP[m.fuel] === S.filter);
+    const out = !q.home && !grp.some(m => m.inRegion);
+    const name = q.home ? 'Your home' : q.p.name + (q.members.length ? ` and ${q.members.length} more` : '') + (q.p.inRegion ? '' : ' (outside your grid region)');
+    const b = el('button', { class: 'plant' + (dim ? ' dim' : '') + (out ? ' out' : '') + (selRep === q ? ' sel' : ''), style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, 'aria-label': name, title: name },
+      [el('img', { src: S.anim ? `sprites/${kind}.gif` : `sprites/still/${kind}.png`, width: w, height: h, alt: '', draggable: 'false', style: `width:${w}px;height:${h}px` })]);
+    if (!q.home) b.addEventListener('click', () => select(q.p.i)); else b.addEventListener('click', () => select(null));
+    sp.push(b);
+    if (q.home) tags.push(el('span', { class: 'you', text: 'YOU', style: `left:${q.ax}px;top:${q.ay - 21 * s}px;font-size:${phone() ? 11 : 13}px` }));
+    else if (L.showNames && S.names) tags.push(el('span', { class: 'tag' + (dim ? ' dim' : '') + (out ? ' out' : ''), text: shortName(q.p.name) + (q.members.length ? ' +' + q.members.length : ''), style: `left:${q.ax}px;top:${q.ay + 13 * s}px;font-size:${L.tagFs}px` }));
+    else if (q.members.length) tags.push(el('span', { class: 'badge', text: '+' + q.members.length, style: `left:${q.ax + 8 * s}px;top:${q.ay - 30 * s}px;font-size:${phone() ? 13 : 15}px` }));
+  });
+  $('#sprites').replaceChildren(...sp); $('#tags').replaceChildren(...tags);
+  // chips
+  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = R.R ? 'Dashed line: your grid region · pinch to zoom' : 'Pinch to zoom · tap a plant'; }
+  document.querySelectorAll('.mixrow').forEach(r => r.classList.toggle('on', r.dataset.g === S.filter));
+}
+$('#filterChip').addEventListener('click', () => { S.filter = null; render(); });
+
+// ---------- mix panel ----------
+function buildMix() {
+  const R = S.region, rows = Object.entries(R.mix).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1]);
+  const bar = () => rows.map(([g, v]) => el('span', { style: `width:${v * 100}%;background:${GROUPS[g].c}`, title: `${GROUPS[g].l} ${Math.round(v * 100)}%` }));
+  $('#mixBar').replaceChildren(...bar()); $('#stripBar').replaceChildren(...bar());
+  $('#stripTxt').textContent = rows.slice(0, 3).map(([g, v]) => Math.round(v * 100) + '% ' + ({ gas: 'gas', other: 'other' }[g] || GROUPS[g].l.toLowerCase())).join(' · ');
+  // power company + region
+  const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0];
+  const who = S.util ? uName(S.util) : pred ? (S.utilUnsure ? 'Not sure (most common here: ' + uName(pred) + ')' : uName(pred)) : 'Unknown';
+  const ub = [el('div', { class: 'urow' }, [el('span', { class: 'ulbl', text: 'Power company' }), el('b', { text: who })]),
+    el('div', { class: 'urow' }, [el('span', { class: 'ulbl', text: 'Grid region' }), el('b', { text: R.R ? `${R.R.name} (${R.code})` : 'Unknown' })])];
+  if (us.length > 1) ub.push(el('button', { class: 'btn', text: 'Change power company', onclick: openPicker }));
+  $('#utilBox').replaceChildren(...ub);
+  // counts in the region
+  const cnt = {}, cap = {}; let nAll = 0, nStore = 0;
+  R.inRegion.forEach(r => { const g = MIXGROUP[r.fuel]; cnt[g] = (cnt[g] || 0) + 1; cap[g] = (cap[g] || 0) + r.mw; nAll++; });
+  S.near.forEach(r => { if (r.inRegion && r.fuel === 'storage') nStore++; });
+  const gw = mw => mw >= 1000 ? (mw / 1000).toFixed(mw >= 10000 ? 0 : 1) + ' GW' : fmt(mw) + ' MW';
+  $('#mixTotal').replaceChildren(el('span', { class: 'num big', text: fmt(nAll) }), el('span', { text: ` power plants in your grid region · ${gw(Object.values(cap).reduce((a, b) => a + b, 0))} of capacity` + (nStore ? ` (plus ${nStore} battery sites)` : '') }));
+  $('#stripCount').textContent = fmt(nAll) + ' plants';
+  $('#mixRows').replaceChildren(...rows.map(([g, v]) => { const G = GROUPS[g];
+    return el('button', { class: 'btn mixrow', 'data-g': g, onclick: () => { S.filter = S.filter === g ? null : g; render(); if (phone()) closeSheets(); } }, [
+      el('span', { class: 'ic' }, [el('img', { src: `sprites/${G.sp}.gif`, alt: '' })]),
+      el('span', { class: 'nm' }, [document.createTextNode(G.l), el('span', { class: 'qty', text: `${fmt(cnt[g] || 0)} plant${cnt[g] === 1 ? '' : 's'} · ${gw(cap[g] || 0)}` }), el('span', { class: 'sunk meter' }, [el('i', { style: `width:${v * 100}%;background:${G.c}` })])]),
+      el('span', { class: 'num pct', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]); }));
+  $('#topList').replaceChildren(...R.top.slice(0, 5).map(q => el('button', { class: 'btn toprow', onclick: () => { select(q.i, true); } }, [
+    el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() }), el('span', { class: 'num', text: (q.share < 0.01 ? '<1' : Math.round(q.share * 100)) + '%' })])));
+  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. Plants outside your region are drawn faded. ${fmt(R.inView.length)} plants are on this map; the ${R.cand.length} biggest are drawn.` : 'No grid region found for this ZIP.';
+}
+function buildLegend() {
+  const used = new Set(S.region.cand.map(p => p.fuel));
+  $('#legend').replaceChildren(...Object.entries(FUELS).filter(([k]) => used.has(k)).map(([k, f]) => el('span', {}, [el('img', { src: `sprites/${f.sp}.gif`, alt: '' }), document.createTextNode(f.l)])));
+}
+
+// ---------- selection / query ----------
+function select(i, center) {
+  S.sel = i; render(); renderQuery();
+  if (i != null && phone()) openSheet('pQuery');
+  if (i != null && center) { const p = PLANTS[i], [x, y] = S.terr.proj.fwd(p.lon, p.lat); if (x > 0 && y > 0 && x < W && y < MH) centerOn(x, y); }
+}
+function renderQuery() {
+  const qb = $('#qBody'); if (S.sel == null) { qb.replaceChildren(el('p', { class: 'sub', text: 'Tap a building on the map to see what it is.' })); return; }
+  const p = S.near.find(r => r.i === S.sel) || PLANTS[S.sel]; const F = FUELS[p.fuel];
+  const L = layout(S.zoom), rep = L.hidden.get(p.i) || L.placed.find(q => q.p && q.p.i === p.i);
+  const others = rep ? [rep.p].concat(rep.members).filter(m => m.i !== p.i) : [];
+  const RG = REGIONS[p.rg]; const facts = [['Capacity', fmt(p.mw) + ' MW'], ['Made in 2023', p.gwh ? fmt(p.gwh) + ' GWh' : '—'], ['Distance', Math.round(p.d) + ' miles'], ['Online since', p.year || '—'], ['Operator', p.owner || '—'], ['Grid region', RG ? RG.name + (p.inRegion ? ' (yours)' : '') : '—'], ['Share of region', p.inRegion && p.share ? (p.share < 0.001 ? '<0.1%' : (p.share * 100).toFixed(1) + '%') : '—']];
+  const kids = [el('div', { class: 'qhead' }, [el('span', { class: 'sunk pic' }, [el('img', { src: `sprites/${F.sp}.gif`, alt: '' })]), el('div', {}, [el('h2', { text: p.name.replace(/\s*\(\d+\)$/, '') }), el('span', { class: 'type', text: F.l, style: `background:${F.c}` })])]),
+    el('dl', { class: 'sunk facts num' }, facts.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: String(v) })]))];
+  const q = encodeURIComponent, nm = p.name.replace(/\s*\([^)]*\)/g, '').trim() || p.name;
+  const links = [['Satellite view', `https://www.google.com/maps/@?api=1&map_action=map&center=${p.lat},${p.lon}&zoom=16&basemap=satellite`, 'See the site from above on Google Maps'],
+    ['Google Maps', `https://www.google.com/maps/search/?api=1&query=${q(p.lat + ',' + p.lon)}`, 'Open the location in Google Maps for directions'],
+    p.eia ? ['EIA plant data', `https://www.eia.gov/electricity/data/browser/#/plant/${p.eia}`, 'Official generation, fuel and emissions history from the US Energy Information Administration'] : null,
+    ['Wikipedia', `https://en.wikipedia.org/w/index.php?search=${q(nm + ' ' + (FUELS[p.fuel].wk || 'power station') + (p.st ? ' ' + p.st : ''))}`, 'Look for an encyclopedia article about this plant'],
+    ['Find website', `https://www.google.com/search?q=${q('"' + nm + '" ' + (p.owner || '') + ' ' + (p.st || '') + ' power plant')}`, 'Search the web for the plant or its operator']].filter(Boolean);
+  kids.push(el('div', { class: 'links' }, links.map(([t, href, tip]) => el('a', { class: 'btn lk', href, target: '_blank', rel: 'noopener noreferrer', title: tip, text: t + ' ↗' }))));
+  if (p.eia) kids.push(el('p', { class: 'fine', text: `EIA plant ID ${p.eia}. There's no national list of plant websites, so "Find website" runs a web search.` }));
+  if (others.length) kids.push(el('p', { class: 'sub', text: L.isMax ? 'Also at this spot (these sit at nearly the same location):' : 'Also at this spot (zoom in to separate):' }), el('div', { class: 'row' }, others.slice(0, 8).map(m => el('button', { class: 'btn', text: shortName(m.name), onclick: () => select(m.i) }))));
+  qb.replaceChildren(...kids);
+}
+// ---------- power company picker ----------
+function openPicker() {
+  const p = S.place, us = p.utils; if (!us.length) return;
+  const regions = new Set(us.map(u => u.rg));
+  $('#pickIntro').textContent = `ZIP ${p.zip} is served by ${us.length} electric companies. Which one sends your bill?`;
+  $('#pickNote').textContent = regions.size > 1 ? 'These companies are on different grid regions, so your answer changes your power mix.' : `They're all on the same grid region (${REGIONS[us[0].rg] ? REGIONS[us[0].rg].name : us[0].rg}), so your mix is the same either way. This just labels your map.`;
+  const cur = S.util ? S.util.id : null;
+  $('#pickList').replaceChildren(...us.map(u => el('button', { class: 'btn pick' + (cur === u.id ? ' on' : ''), onclick: () => choose(u) }, [
+    el('span', { class: 'pn' }, [el('b', { text: uName(u) }), ALIAS[u.name] ? el('small', { text: u.name }) : '', u.pred ? el('small', { class: 'most', text: 'Most common in this ZIP' }) : '']),
+    regions.size > 1 ? el('small', { class: 'prg', text: REGIONS[u.rg] ? REGIONS[u.rg].name : u.rg }) : ''])));
+  $('#picker').hidden = false; setTimeout(() => { const f = $('#pickList .btn'); f && f.focus(); }, 50);
+}
+function choose(u) { $('#picker').hidden = true; store.set('gs-util-' + S.place.zip, u ? String(u.id) : 'unsure'); S.utilUnsure = !u;
+  const before = S.rcode; applyUtil(u); if (S.rcode !== before) toast('Switched to the ' + (S.region.R ? S.region.R.name : S.rcode) + ' grid region'); }
+$('#pickUnsure').addEventListener('click', () => choose(null));
+$('#picker').addEventListener('click', e => { if (e.target.id === 'picker') $('#picker').hidden = true; });
+
+// ---------- sheets (phone) ----------
+function openSheet(id) { const a = $('#side'); a.classList.add('open'); a.querySelectorAll('.panel').forEach(p => p.classList.toggle('open', p.id === id)); $('#layers').hidden = true; }
+function closeSheets() { const a = $('#side'); a.classList.remove('open'); a.querySelectorAll('.panel').forEach(p => p.classList.remove('open')); }
+$('#mixStrip').addEventListener('click', () => { const open = $('#pMix').classList.contains('open'); open ? closeSheets() : openSheet('pMix'); });
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const w = b.dataset.close; if (w === 'sheet') closeSheets(); else if (w === 'layers') toggleLayers(false); else if (w === 'picker') $('#picker').hidden = true; else $('#about').hidden = true; }));
+document.querySelectorAll('[data-about]').forEach(b => b.addEventListener('click', () => { $('#about').hidden = false; }));
+$('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#about').hidden = true; });
+function toggleLayers(v) { const L = $('#layers'); L.hidden = v === undefined ? !L.hidden : !v; $('#layersBtn').setAttribute('aria-expanded', String(!L.hidden)); $('#layersBtn').classList.toggle('on', !L.hidden); if (!L.hidden && phone()) closeSheets(); }
+$('#layersBtn').addEventListener('click', () => toggleLayers());
+$('#tLines').addEventListener('change', e => { S.lines = e.target.checked; render(); });
+$('#tNames').addEventListener('change', e => { S.names = e.target.checked; render(); });
+$('#tAnim').addEventListener('change', e => { S.anim = e.target.checked; render(); });
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) { S.anim = false; $('#tAnim').checked = false; }
+$('#shareBtn').addEventListener('click', async () => { const url = location.href.split('#')[0] + '#' + S.place.zip;
+  try { if (navigator.share) { await navigator.share({ title: 'Voltopolis', text: 'Where does the power in ' + S.place.city + ' come from?', url }); return; } await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } });
+
+// ---------- zoom / pan ----------
+const snap = v => LEVELS.reduce((b, l) => Math.abs(l - v) < Math.abs(b - v) ? l : b, LEVELS[0]);
+const stepZ = d => LEVELS[Math.max(0, Math.min(LEVELS.length - 1, LEVELS.indexOf(S.zoom) + d))];
+function focal(cx, cy) { const r = scene.getBoundingClientRect(), b = box.getBoundingClientRect(); return { fx: (cx - r.left) / S.zoom, fy: (cy - r.top) / S.zoom, bx: cx - b.left - box.clientLeft, by: cy - b.top - box.clientTop, ox: cx - r.left, oy: cy - r.top }; }
+function setZoom(t, f) { if (t === S.zoom) return; S.zoom = t; render(); renderQuery();
+  if (f) { box.scrollLeft = scene.offsetLeft + f.fx * t - f.bx; box.scrollTop = scene.offsetTop + f.fy * t - f.by; } }
+function zoomBy(d) { const b = box.getBoundingClientRect(); setZoom(stepZ(d), focal(b.left + b.width / 2, b.top + b.height / 2)); }
+function centerOn(x, y) { box.scrollLeft = scene.offsetLeft + x * S.zoom - box.clientWidth / 2; box.scrollTop = scene.offsetTop + y * S.zoom - box.clientHeight / 2; }
+$('#zin').addEventListener('click', () => zoomBy(1)); $('#zout').addEventListener('click', () => zoomBy(-1));
+$('#homeBtn').addEventListener('click', () => centerOn(...S.region.home));
+let G = null, wheelT = 0, drag = null, eat = false;
+function live(k) { const t = Math.max(LEVELS[0], Math.min(LEVELS[LEVELS.length - 1], S.zoom * k)); G.k = t / S.zoom; scene.style.transformOrigin = `${G.f.ox}px ${G.f.oy}px`; scene.style.transform = `scale(${G.k})`; $('#zread').textContent = t.toFixed(1) + '×'; }
+function commit() { const g = G; G = null; if (!g) return; scene.style.transform = ''; const t = snap(S.zoom * g.k); if (t === S.zoom) { $('#zread').textContent = t + '×'; return; } setZoom(t, g.f); }
+const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+box.addEventListener('touchstart', e => { if (e.touches.length === 2) { e.preventDefault(); const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2, my = (e.touches[0].clientY + e.touches[1].clientY) / 2; G = { d0: dist(e.touches), k: 1, f: focal(mx, my) }; } }, { passive: false });
+box.addEventListener('touchmove', e => { if (G && G.d0 && e.touches.length === 2) { e.preventDefault(); live(dist(e.touches) / G.d0); } }, { passive: false });
+const tend = e => { if (G && G.d0 && e.touches.length < 2) commit(); }; box.addEventListener('touchend', tend); box.addEventListener('touchcancel', tend);
+box.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); if (!G) G = { k: 1, f: focal(e.clientX, e.clientY) }; live(G.k * Math.exp(-e.deltaY * 0.01)); clearTimeout(wheelT); wheelT = setTimeout(commit, 200); }, { passive: false });
+['gesturestart', 'gesturechange'].forEach(ev => box.addEventListener(ev, e => e.preventDefault()));
+box.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse' || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, sl: box.scrollLeft, st: box.scrollTop, moved: false }; });
+box.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 5) { drag.moved = true; box.style.cursor = 'grabbing'; box.setPointerCapture(e.pointerId); } if (drag.moved) { box.scrollLeft = drag.sl - dx; box.scrollTop = drag.st - dy; } });
+const pup = () => { if (drag && drag.moved) { eat = true; setTimeout(() => { eat = false; }, 0); } drag = null; box.style.cursor = ''; }; box.addEventListener('pointerup', pup); box.addEventListener('pointercancel', pup);
+box.addEventListener('click', e => { if (eat) { e.stopPropagation(); e.preventDefault(); eat = false; } }, true);
+box.addEventListener('keydown', e => { if (e.key === '+' || e.key === '=') { zoomBy(1); e.preventDefault(); } else if (e.key === '-') { zoomBy(-1); e.preventDefault(); } });
+let lastPhone = phone(); addEventListener('resize', () => { const p = phone(); if (p !== lastPhone) { lastPhone = p; if (!p) closeSheets(); if (S.place) { openPlace(S.place, true); } } });
+
+// ---------- boot ----------
+const hz = location.hash.replace('#', ''); if (/^\d{5}$/.test(hz)) { zipIn.value = hz; go(hz); }
+addEventListener('hashchange', () => { const z = location.hash.replace('#', ''); if (/^\d{5}$/.test(z) && (!S.place || S.place.zip !== z)) go(z); });
+
+})();
