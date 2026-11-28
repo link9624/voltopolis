@@ -319,7 +319,6 @@ a.ver { color: inherit; }
 #tour { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
 #tourBlock { position: absolute; inset: 0; pointer-events: auto; }
 #tourDim { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#tourDim path { fill: rgba(8, 20, 18, .55); }
 #tourHL { position: fixed; border: 3px dashed #ffd23f; pointer-events: none; }
 #tourHL.none { display: none; }
 #tourCard { position: fixed; left: 8px; top: 60px; width: min(370px, calc(100vw - 16px)); pointer-events: auto; transition: left .3s ease, top .3s ease, opacity .15s; box-shadow: 4px 4px 0 rgba(0, 0, 0, .45); }
@@ -337,3 +336,20 @@ a.ver { color: inherit; }
 @media (prefers-reduced-motion: reduce) { #tourCard { transition: none; } }
 #tourCard .bar .x { display: inline-flex; }
 #utilBox, #mixBar, #impOpt, #tabCost .costhero, #pQuery .supbox, #pQuery .qhead { scroll-margin-top: 88px; scroll-margin-bottom: 12px; }
+#hint.imp { background: #dcefff; border: 2px dashed #1d5f99; color: #0f3557; box-shadow: none; }
+
+/* data sources pop-up */
+.srcs h3 { margin: 6px 0 0; font-size: 15px; }
+.srcs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.srcs li { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; border-left: 3px solid #c9c6bd; }
+.srcs li a { font-weight: 600; }
+.srcs li span { font-size: 13px; color: #3b3933; }
+.panelfoot { padding: 0 12px 10px; margin: 0; }
+#tourCard .bar .tmin { position: absolute; right: 40px; top: 2px; height: 22px; min-height: 22px; padding: 0 8px; font-size: 12px; }
+#tourCard .bar > span { max-width: calc(100% - 110px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tourCard.min .pad { display: none; }
+#tourCard.min .bar { cursor: pointer; }
+#tourExtra:empty { display: none; }
+#tourExtra .btn { width: 100%; min-height: 38px; }
+/* phones: during the tour the panel sits lower so the card fits above it */
+@media (max-width: 760px) { body.touring aside#side { max-height: 54%; } }

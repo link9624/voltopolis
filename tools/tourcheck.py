@@ -20,6 +20,7 @@ STATE_JS = """() => { const q = s => document.querySelector(s), hl = q('#tourHL'
   const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
   return { tour: !q('#tour').hidden, step: q('#tourStep').textContent, title: q('#tourTitle').textContent, text: q('#tourText').textContent,
     hl: hl.classList.contains('none') ? null : r(hl), card: r(card), vw: innerWidth, vh: innerHeight,
+    also: JSON.parse(q('#tourDim').dataset.also || '[]'), mixTab: !q('#tabMix').hidden, sources: !q('#sources').hidden,
     zread: q('#zread').textContent, rv: q('#rvBtn').classList.contains('on'), sel: !!q('.plant.sel'),
     sheet: q('#side').classList.contains('open'), scope: (q('#scope .btn.on') || {}).dataset?.s, toured: localStorage.getItem('vp-toured') }; }"""
 
@@ -54,7 +55,7 @@ def main():
                     before = pg.evaluate(STATE_JS)
                     if not before['tour'] or 'Welcome' not in before['title']: fails.append(f'{tag}: welcome card did not appear'); ctx.close(); continue
                     pg.screenshot(path=f'{OUT}/{z}_{size}_00.png')
-                    pg.click('#tourNext'); steps = []
+                    pg.click('#tourNext'); steps = []; notes = []
                     for k in range(1, 15):
                         pg.wait_for_timeout(900); st = pg.evaluate(STATE_JS)
                         steps.append(st['title']); pg.screenshot(path=f'{OUT}/{z}_{size}_{k:02d}.png')
@@ -66,10 +67,25 @@ def main():
                                 if h[2] - h[0] < 8 or h[3] - h[1] < 8: fails.append(f'{tag}: step "{st["title"]}" highlight is tiny {h}')
                                 ov = overlap(h, c) / max(1, (h[2] - h[0]) * (h[3] - h[1]))
                                 if ov > 0.25: fails.append(f'{tag}: step "{st["title"]}" card covers {ov:.0%} of the highlight')
+                                if st['also']:
+                                    tot = sum((a[2] - a[0]) * (a[3] - a[1]) for a in st['also']) or 1; cov = sum(overlap(a, c) for a in st['also']) / tot
+                                    notes.append(f'{st["title"]}: covers {cov:.0%} of context')
+                                    if cov > 0.5: fails.append(f'{tag}: step "{st["title"]}" card covers {cov:.0%} of what it is about')
                             if st['card'][3] > st['vh'] + 1 or st['card'][1] < 0: fails.append(f'{tag}: step "{st["title"]}" card is off screen')
+                        if k == 3:  # hide / show the card
+                            pg.click('#tourMin'); pg.wait_for_timeout(250); hid = pg.evaluate("document.querySelector('#tourCard').classList.contains('min')")
+                            pg.click('#tourMin'); pg.wait_for_timeout(250); back = not pg.evaluate("document.querySelector('#tourCard').classList.contains('min')")
+                            if not (hid and back): fails.append(f'{tag}: Hide/Show on the tour card did not work')
                         if last: break
                         pg.click('#tourNext')
-                    pg.click('#tourNext'); pg.wait_for_timeout(600); end = pg.evaluate(STATE_JS)
+                    if size == 'phone' and z == ZIPS[0]:  # the last step's sources button
+                        pg.click('#tourExtra .btn'); pg.wait_for_timeout(500); sv = pg.evaluate(STATE_JS)
+                        if not sv['sources'] or sv['tour']: fails.append(f'{tag}: "Learn more about the sources" did not open the sources')
+                        pg.click('#sources .x'); pg.wait_for_timeout(300)
+                    else:
+                        pg.click('#tourNext')
+                    pg.wait_for_timeout(600); end = pg.evaluate(STATE_JS)
+                    if not end['mixTab']: fails.append(f'{tag}: did not return to the "Where it comes from" tab')
                     if end['tour']: fails.append(f'{tag}: tour still open after Done')
                     if end['rv'] or end['sel'] or (size == 'phone' and end['sheet']) or end['scope'] != before['scope'] or end['zread'] != before['zread']:
                         fails.append(f'{tag}: not back to the default screen: {json.dumps({k: end[k] for k in ("rv", "sel", "sheet", "scope", "zread")})} vs {before["scope"]}/{before["zread"]}')
@@ -77,7 +93,7 @@ def main():
                     pg.reload(); pg.wait_for_timeout(3200)
                     if pg.evaluate(STATE_JS)['tour']: fails.append(f'{tag}: tour came back after reload')
                     if errs: fails.append(f'{tag}: page errors {errs[:2]}')
-                    report.append({'zip': z, 'size': size, 'steps': steps}); print(tag, '·', ' → '.join(steps))
+                    report.append({'zip': z, 'size': size, 'steps': steps, 'notes': notes}); print(tag, '·', ' → '.join(steps)); print('   ', '; '.join(notes))
                     ctx.close()
                 # bypass and skip-partway, once per size
                 ctx = b.new_context(**opts); pg = ctx.new_page(); pg.goto(f'http://127.0.0.1:{port}/#{ZIPS[0]}'); pg.wait_for_timeout(2400)

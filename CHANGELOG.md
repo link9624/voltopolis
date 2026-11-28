@@ -2,6 +2,19 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.7.1 — 2026-11-28
+
+- **Data sources pop-up.** Every source in one list, with links and a line on what each is used for: plants and grid regions, imported power, prices and the map. Open it from the end of the tour ("Learn more about the sources"), from About, from the new "About & tour · Data sources" links at the bottom of Your power, or from the start screen.
+- **Tour cards no longer cover what they're showing.**
+  - Each step is now one or two short lines.
+  - Each step lists what must stay visible (the plant on the map, the import plants, the region map, the mix rows or price comparison), and the card goes where it covers the least of it.
+  - On phones the bottom panel sits lower during the tour so the card fits above it, and plants are moved into view above the panel.
+  - **Hide** on the card (or a tap on the dimmed screen) tucks it away so you can see everything; tap again to bring it back.
+  - The title bar names the step.
+- After the tour, the panel goes back to **Where it comes from** instead of staying on the cost tab.
+- The "Blue-tagged plants: regions you import from" hint under the switch is now blue, to match the import tags.
+- `tourcheck.py` also checks how much of each step's context the card covers, Hide/Show, the sources button and the tab after the tour.
+
 ## 0.7.0 — 2026-11-28
 
 - **Guided tour for new visitors.** After you enter a ZIP (and pick your power company, if asked), a welcome card offers a one-minute tour, or "I've been here before" to skip it for good. The tour drives the real app, highlighting each part with the rest of the screen dimmed:

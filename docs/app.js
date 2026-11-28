@@ -292,7 +292,7 @@ function render() {
   });
   $('#sprites').replaceChildren(...sp); $('#tags').replaceChildren(...tags);
   // chips
-  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = !R.R ? 'Pinch to zoom · tap a plant' : S.scope === 'a' ? 'Gray plants are outside your grid region' : S.scope === 'i' && R.impFrom.length ? 'Blue-tagged plants: regions you import from' : 'Dashed line: your grid region · zoom out for all regions'; }
+  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = !R.R ? 'Pinch to zoom · tap a plant' : S.scope === 'a' ? 'Gray plants are outside your grid region' : S.scope === 'i' && R.impFrom.length ? 'Blue-tagged plants: regions you import from' : 'Dashed line: your grid region · Regions shows them all'; $('#hint').classList.toggle('imp', S.scope === 'i' && !!R.R && R.impFrom.length > 0); }
   document.querySelectorAll('.mixrow').forEach(r => r.classList.toggle('on', r.dataset.g === S.filter));
 }
 // ---------- region view (fully zoomed out) ----------
@@ -344,7 +344,7 @@ function renderRegions(z, sw, sh) {
   $('#tags').replaceChildren(...labs, el('span', { class: 'you', text: 'YOU', style: `left:${hx * z}px;top:${hy * z - 21 * s - 4}px;font-size:${phone() ? 11 : 13}px` }));
   const used2 = new Set(list.map(r => r.top));
   $('#rlegend').replaceChildren(el('b', { text: 'Biggest source in each region' }), ...Object.entries(GROUPS).filter(([k]) => used2.has(k)).map(([k, G]) => el('span', {}, [el('i', { style: `background:${G.c}` }), document.createTextNode(G.l)])));
-  $('#filterChip').hidden = true; $('#hint').hidden = false; $('#hint').textContent = phone() ? 'Tap a region for its mix' : 'Tap a region for its mix · tap Regions again for plants';
+  $('#filterChip').hidden = true; $('#hint').hidden = false; $('#hint').classList.remove('imp'); $('#hint').textContent = phone() ? 'Tap a region for its mix' : 'Tap a region for its mix · tap Regions again for plants';
 }
 function selectRegion(code) { S.selRegion = code; S.sel = null; render(); renderQuery(); if (phone()) openSheet('pQuery'); }
 function zoomToRegion(code) {
@@ -605,7 +605,7 @@ function renderRegion(code) {
 // ---------- guided tour ----------
 // walks a new visitor from the whole country down to their house, their biggest supplier, the mix and the cost, then puts
 // everything back the way it was. Shown once (unless "Take the tour" or ?tour); "I've been here before" skips it for good.
-const T = { on: false, i: 0, steps: [], saved: null, busy: false, last: null };
+const T = { on: false, i: 0, steps: [], saved: null, busy: false, last: null, min: false };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function maybeTour() {
   if (T.on || !S.region || $('#app').hidden) return;
@@ -614,107 +614,124 @@ function maybeTour() {
   if (forced) history.replaceState(null, '', location.pathname + location.hash);
   if (store.get('vp-toured') && !forced) return;
   startTour(true); }
+// each step: what to do to the app (go), what to outline (target), what else must stay visible (also), and a line or two of text
 function tourSteps() {
   const R = S.region, code = S.rcode, RR = REGIONS[code], F = R.FL, zip = S.place.zip, rn = RSHORT[code] || (RR ? RR.name : code);
   const hasImp = F && !F.island && F.imp >= 0.005, I = priceInfo();
-  const gm = RR ? Object.entries(groupMix(RR)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([g, v]) => `${({ gas: 'natural gas', other: 'other sources' }[g] || GROUPS[g].l.toLowerCase())} (${Math.round(v * 100)}%)`) : [];
+  const fuelName = g => ({ gas: 'natural gas', other: 'other sources' }[g] || GROUPS[g].l.toLowerCase());
+  const gm = RR ? Object.entries(groupMix(RR)).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([g, v]) => `${fuelName(g)} (${Math.round(v * 100)}%)`) : [];
   const sup = R.top.concat(S.near.filter(r => r.imp)).map(q => [q, zipShare(q)]).filter(([, z]) => z.v > 0).sort((a, b) => b[1].v - a[1].v);
   const top = sup[0], topImp = sup.find(([q]) => q.imp);
-  const fromTxt = hasImp ? F.from.filter(([, v]) => v >= 0.01).map(([c, v]) => `${RSHORT[c] || c} (${pctTxt(v)})`).join(', ') : '';
-  const mapPlant = q => { const [x, y] = S.proj.fwd(q.lon, q.lat); return [x, y]; };
-  // on phones the details sheet covers the bottom of the map, so nudge the plant up into view
-  const showPlant = q => { const [x, y] = mapPlant(q); centerOn(x, y); if (phone()) { const sh = $('#side').offsetHeight; box.scrollTop += sh / 2; } };
+  const fromTxt = hasImp ? F.from.filter(([, v]) => v >= 0.01).slice(0, 3).map(([c, v]) => `${RSHORT[c] || c} (${pctTxt(v)})`).join(' and ') : '';
+  // put a plant where it can be seen: on phones, just above the details sheet, below the tour card
+  const showPlant = async q => { const [x, y] = S.proj.fwd(q.lon, q.lat); centerOn(x, y); await wait(40);
+    if (!phone()) return; const sp = $('.plant.sel'); if (!sp) return; const r = sp.getBoundingClientRect(), sheetTop = $('#side').getBoundingClientRect().top;
+    box.scrollTop += r.bottom - (sheetTop - 14); };
   const st = [];
-  st.push({ title: 'Welcome to Voltopolis', welcome: true,
-    text: `See where the electricity in ZIP ${zip} comes from and what it costs. Want a quick tour? It takes about a minute.` });
-  st.push({ title: 'The big picture', target: ['#rlegend'], pad: 4,
+  st.push({ title: 'Welcome to Voltopolis', welcome: true, text: `See where the power in ZIP ${zip} comes from and what it costs. Take a one-minute tour?` });
+  st.push({ title: 'The big picture', target: ['#rlegend'], also: ['#ov path.rg'],
     go: async () => { closeSheets(); S.sel = null; S.selRegion = null; S.filter = null; S.rmode = true; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2); },
-    text: 'The US grid is split into regions that pool their power. Each region is colored by its biggest source, using the key here. The animated arrows show power flowing between regions. Tap any region to see its fuel mix.' });
-  st.push({ title: 'Your grid region', target: () => phone() ? ['#pQuery .qhead', '#pQuery .mixbar', '#pQuery .rrow'] : ['#pQuery'], pad: 6, scrollTop: '#pQuery',
+    text: 'The US grid is split into regions that share power, each colored by its biggest source. Tap a region to see its mix.' });
+  st.push({ title: 'Your grid region', target: () => phone() ? ['#pQuery .qhead', '#pQuery .mixbar', '#pQuery .rrow'] : ['#pQuery .qhead', '#pQuery .mixbar', '#pQuery .rrow', '#pQuery .facts'], also: ['.rlbl.you'], scrollTop: '#pQuery',
     go: async () => { selectRegion(code); },
-    text: `ZIP ${zip} is in ${rn}${RR ? `, which made ${fmt(RR.twh)} TWh of electricity in 2023` : ''}${gm.length ? `, mostly from ${gm.join(' and ')}` : ''}. ${hasImp ? `It also brought in about ${pctTxt(F.imp)} of its power from neighboring regions.` : F && F.island ? 'It\'s an island grid, so it makes all of its own power.' : 'It makes nearly all of its own power.'}` });
+    text: `You're in ${rn}${gm.length ? `, mostly ${gm.join(' and ')}` : ''}. ${hasImp ? `About ${pctTxt(F.imp)} of its power is imported.` : F && F.island ? 'It\'s an island grid.' : 'It makes nearly all its own power.'}` });
   st.push({ title: 'Your home', target: ['.plant[aria-label="Your home"]', '.you'], pad: 10,
-    go: async () => { closeSheets(); S.selRegion = null; S.rmode = false; S.scope = 'r'; S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); if (phone()) box.scrollTop += 40; },
-    text: '"YOU" marks your home. Each building around it is a real power plant in your grid region, drawn by fuel. Bigger plants get bigger labels, and the lines run to the ones that make the most power.' });
-  st.push({ title: 'Imported or not', target: ['#scope'], pad: 4,
+    go: async () => { closeSheets(); S.selRegion = null; S.rmode = false; S.scope = 'r'; S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); },
+    text: '"YOU" is your home. The buildings around it are real power plants in your region, drawn by fuel.' });
+  st.push({ title: 'Imported or not', target: ['#scope', '#hint'], also: ['.plant.imp'],
     go: async () => { setScope('i'); if (!phone() && S.lv.includes(1.5) && S.zoom > 1.5) { S.zoom = 1.5; render(); centerOn(...S.region.home); } },
-    text: hasImp ? `Your region also buys power from its neighbors: ${fromTxt}. "+ Imports" adds those regions' plants in blue with dashed outlines. "My region" shows only local plants. "All" adds every other plant, grayed out because they don't supply you.`
-      : '"My region" shows only local plants. "+ Imports" adds plants in regions that send you power, in blue. "All" shows every plant, with the ones that don\'t supply you grayed out.' });
-  if (top) st.push({ title: 'Your biggest supplier', target: ['#pQuery .supbox'], pad: 6, scrollTop: '#pQuery',
-    go: async () => { select(top[0].i); await wait(60); showPlant(top[0]); },
-    text: `${top[0].name} makes more of your power than any other single plant: about ${sharePct(top[1].v)} of what ZIP ${zip} uses. Tap any building to see its share, size, operator and links to more about it.` });
-  if (topImp && topImp !== top) st.push({ title: 'An imported supplier', target: ['#pQuery .supbox'], pad: 6, scrollTop: '#pQuery',
-    go: async () => { if (S.scope === 'r') setScope('i'); select(topImp[0].i); await wait(60); showPlant(topImp[0]); },
-    text: `${topImp[0].name} is outside your region, in ${RSHORT[topImp[0].rg] || topImp[0].rg}, but it still supplies about ${sharePct(topImp[1].v)} of your power through imports. The math shows how that share is worked out.` });
-  st.push({ title: 'Your power mix', target: ['#utilBox', '#mixBar', '#impOpt'], pad: 6, scrollTop: '#pMix',
+    text: hasImp ? `Your region also imports power from ${fromTxt}. "+ Imports" shows those plants in blue.` : '"+ Imports" adds plants in regions that send you power, in blue. "All" adds the rest, grayed out.' });
+  if (top) st.push({ title: 'Your biggest supplier', target: ['#pQuery .supbox'], also: ['.plant.sel'], scrollTop: '#pQuery',
+    go: async () => { select(top[0].i); await wait(80); await showPlant(top[0]); },
+    text: `${shortName(top[0].name)} supplies about ${sharePct(top[1].v)} of your power, more than any other plant. Tap any building for details.` });
+  if (topImp && topImp !== top) st.push({ title: 'An imported supplier', target: ['#pQuery .supbox'], also: ['.plant.sel'], scrollTop: '#pQuery',
+    go: async () => { if (S.scope === 'r') setScope('i'); select(topImp[0].i); await wait(80); await showPlant(topImp[0]); },
+    text: `${shortName(topImp[0].name)} is in ${RSHORT[topImp[0].rg] || topImp[0].rg}, outside your region, but sends you about ${sharePct(topImp[1].v)} through imports.` });
+  st.push({ title: 'Your power mix', target: ['#utilBox', '#mixBar', '#impOpt'], also: ['#mixRows > :nth-child(-n+3)'], scrollTop: '#pMix',
     go: async () => { S.sel = null; render(); renderQuery(); if (phone()) openSheet('pMix'); setTab('mix'); },
-    text: `Your power company, then the full split of the power your region uses.${hasImp ? ' Imports are their own rows. Uncheck "Include imported power" to see only what\'s made locally.' : ''} Below that, tap a fuel to show only those plants on the map.` });
-  if (I) st.push({ title: 'What it costs', target: ['#tabCost .costhero'], pad: 6, scrollTop: '#pMix',
+    text: `Everything your region uses, by fuel${hasImp ? ' and import. Uncheck the box to see only local power' : ''}. Tap a fuel to show just those plants.` });
+  if (I) st.push({ title: 'What it costs', target: ['#tabCost .costhero'], also: ['#tabCost .cmp'], scrollTop: '#pMix',
     go: async () => { if (phone()) openSheet('pMix'); setTab('cost'); },
-    text: `A typical home here pays about ${cents(I.price)} per kWh, around ${money(I.price * I.kwh / 100)} a month. Below it you'll find how that compares with ${STNAME[I.st] || I.st} and the US, a slider for your own usage, and prices back to 2010, adjusted for inflation (you can turn that off).` });
+    text: `About ${money(I.price * I.kwh / 100)} a month at ${cents(I.price)} per kWh, compared with ${STNAME[I.st] || I.st}, the US and past years.` });
   st.push({ title: 'You\'re all set', done: true,
     go: async () => { tourRestore(); },
-    text: `Tap Regions for the big picture, any building for its details, and "Your power" for your mix and cost. You can replay this tour from ${phone() ? '"About the data and method" at the bottom of Your power' : 'About, at the top right'}.` });
+    text: `Tap Regions for the big picture, a building for details, and "Your power" for mix and cost. Replay the tour from About${phone() ? ' (bottom of Your power)' : ''}.`,
+    extra: () => el('button', { class: 'btn', text: 'Learn more about the sources', onclick: () => { endTour(false); openSources(); } }) });
   return st; }
 function startTour(welcome) {
   if (T.on || !S.region) return;
-  $('#about').hidden = true; $('#layers').hidden = true;
-  T.on = true; T.saved = { scope: S.scope, tab: S.tab, withImp: S.withImp }; T.steps = tourSteps(); T.i = welcome ? 0 : 1;
-  $('#tour').hidden = false; document.addEventListener('keydown', tourKey); showStep(); requestAnimationFrame(tourFollow); }
+  $('#about').hidden = true; $('#sources').hidden = true; $('#layers').hidden = true;
+  T.on = true; T.saved = { scope: S.scope, withImp: S.withImp }; T.steps = tourSteps(); T.i = welcome ? 0 : 1; setMin(false);
+  document.body.classList.add('touring'); $('#tour').hidden = false; document.addEventListener('keydown', tourKey); showStep(); requestAnimationFrame(tourFollow); }
+// back to the normal screen: your settings, plants near home, and the "Where it comes from" tab
 function tourRestore() {
   const sv = T.saved; if (!sv) return;
   S.sel = null; S.selRegion = null; S.filter = null; S.rmode = false; S.withImp = sv.withImp; S.zoom = defZoom();
-  if (S.scope !== sv.scope) setScope(sv.scope); setTab(sv.tab); buildMix(); closeSheets(); render(); renderQuery(); centerOn(...S.region.home); }
+  if (S.scope !== sv.scope) setScope(sv.scope); setTab('mix'); buildMix(); closeSheets(); render(); renderQuery(); centerOn(...S.region.home);
+  const pan = $('#pMix'); if (pan) pan.scrollTop = 0; $('#side').scrollTop = 0; }
 function endTour(restore) {
-  if (!T.on) return; store.set('vp-toured', '1'); T.on = false; $('#tour').hidden = true; document.removeEventListener('keydown', tourKey);
+  if (!T.on) return; store.set('vp-toured', '1'); T.on = false; $('#tour').hidden = true; document.body.classList.remove('touring'); document.removeEventListener('keydown', tourKey);
   if (restore) tourRestore(); T.saved = null; }
 function tourKey(e) { if (e.key === 'Escape') endTour(T.i > 0); else if (e.key === 'ArrowRight' && !T.busy) $('#tourNext').click(); else if (e.key === 'ArrowLeft' && !T.busy && T.i > 1) $('#tourBack').click(); }
+function setMin(on) { T.min = on; $('#tourCard').classList.toggle('min', on); $('#tourMin').textContent = on ? 'Show' : 'Hide'; $('#tourMin').setAttribute('aria-expanded', !on); T.last = null; }
+const sels = x => !x ? [] : typeof x === 'function' ? x() : x;
+const rectsOf = list => { const rs = []; list.forEach(sel => document.querySelectorAll(sel).forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.height && !e.closest('[hidden]') && r.bottom > 0 && r.top < innerHeight) rs.push(r); })); return rs; };
+const clip = r => ({ l: Math.max(2, r.l), t: Math.max(2, r.t), r: Math.min(innerWidth - 2, r.r), b: Math.min(innerHeight - 2, r.b) });
 function tourRects() {
-  const st = T.steps[T.i]; if (!st || !st.target) return null;
-  const sels = typeof st.target === 'function' ? st.target() : st.target, rs = [];
-  sels.forEach(sel => document.querySelectorAll(sel).forEach(e => { const r = e.getBoundingClientRect(); if (r.width && r.height && !e.closest('[hidden]')) rs.push(r); }));
-  if (!rs.length) return null; const p = st.pad || 4;
-  const u = { l: Math.min(...rs.map(r => r.left)) - p, t: Math.min(...rs.map(r => r.top)) - p, r: Math.max(...rs.map(r => r.right)) + p, b: Math.max(...rs.map(r => r.bottom)) + p };
-  // keep the highlight inside the window
-  u.l = Math.max(2, u.l); u.t = Math.max(2, u.t); u.r = Math.min(innerWidth - 2, u.r); u.b = Math.min(innerHeight - 2, u.b); return u; }
+  const st = T.steps[T.i]; if (!st || !st.target) return { u: null, also: [] };
+  const rs = rectsOf(sels(st.target)), p = st.pad || 6;
+  const u = rs.length ? clip({ l: Math.min(...rs.map(r => r.left)) - p, t: Math.min(...rs.map(r => r.top)) - p, r: Math.max(...rs.map(r => r.right)) + p, b: Math.max(...rs.map(r => r.bottom)) + p }) : null;
+  let also = rectsOf(sels(st.also)).map(r => clip({ l: r.left - 3, t: r.top - 3, r: r.right + 3, b: r.bottom + 3 }));
+  if (also.length > 12) { const a = also; also = [clip({ l: Math.min(...a.map(r => r.l)), t: Math.min(...a.map(r => r.t)), r: Math.max(...a.map(r => r.r)), b: Math.max(...a.map(r => r.b)) })]; }
+  return { u, also }; }
+const ovl = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+// put the card where it hides as little as possible of the outlined part (weighted most) and the things it's about
 function placeTour(force) {
-  const hl = $('#tourHL'), card = $('#tourCard'), u = tourRects(), key = u ? [u.l, u.t, u.r, u.b].map(Math.round).join() : 'none';
+  const hl = $('#tourHL'), card = $('#tourCard'), { u, also } = tourRects();
+  const key = [u].concat(also).map(r => r ? [r.l, r.t, r.r, r.b].map(Math.round).join() : '-').join('|') + T.min;
   if (!force && key === T.last) return; T.last = key;
   if (!u) { hl.className = 'none'; hl.removeAttribute('style'); }
   else { hl.className = ''; Object.assign(hl.style, { left: u.l + 'px', top: u.t + 'px', width: (u.r - u.l) + 'px', height: (u.b - u.t) + 'px' }); }
-  // dim everything except the highlighted part (an SVG with a hole renders the same on every browser)
-  const W0 = innerWidth, H0 = innerHeight; $('#tourDim').setAttribute('viewBox', `0 0 ${W0} ${H0}`);
-  $('#tourDim path').setAttribute('d', `M0 0H${W0}V${H0}H0Z` + (u ? `M${u.l} ${u.t}H${u.r}V${u.b}H${u.l}Z` : ''));
-  const cw = card.offsetWidth, ch = card.offsetHeight, vw = innerWidth, vh = innerHeight, m = 8, top0 = phone() ? 52 : 60;
-  let x, y;
-  if (!u) { x = (vw - cw) / 2; y = Math.max(top0, (vh - ch) / 2); }
-  else {
-    x = Math.min(vw - cw - m, Math.max(m, (u.l + u.r) / 2 - cw / 2));
-    const below = vh - u.b - m, above = u.t - top0;
-    if (!phone() && vw - u.r > cw + 24 && u.r - u.l < vw / 2) { x = u.r + 14; y = Math.min(vh - ch - m, Math.max(top0, u.t)); } // room beside it (desktop)
-    else if (!phone() && u.l > cw + 24 && u.r - u.l < vw / 2) { x = u.l - cw - 14; y = Math.min(vh - ch - m, Math.max(top0, u.t)); }
-    else if (below >= ch + 12 && (below >= above || above < ch + 12)) y = u.b + 12;
-    else if (above >= ch + 12) y = u.t - ch - 12;
-    else y = below > above ? vh - ch - m : top0; }
-  card.style.left = Math.round(x) + 'px'; card.style.top = Math.round(y) + 'px'; }
+  // dim everything but the outlined part and its context (an SVG mask renders the same on every browser)
+  const W0 = innerWidth, H0 = innerHeight, holes = (u ? [u] : []).concat(also), R = h => `x="${h.l}" y="${h.t}" width="${h.r - h.l}" height="${h.b - h.t}"`;
+  $('#tourDim').setAttribute('viewBox', `0 0 ${W0} ${H0}`); $('#tourDim').dataset.also = JSON.stringify(also.map(h => [h.l, h.t, h.r, h.b].map(Math.round)));
+  $('#tourDim').innerHTML = `<defs><mask id="tourMask"><rect width="${W0}" height="${H0}" fill="#fff"/>${holes.map(h => `<rect ${R(h)} fill="#000"/>`).join('')}</mask></defs>`
+    + `<rect width="${W0}" height="${H0}" fill="rgba(8,20,18,.55)" mask="url(#tourMask)"/>` + (also.length > 1 && also.length <= 12 || also.length === 1 && u && (also[0].r - also[0].l) * (also[0].b - also[0].t) < innerWidth * innerHeight / 3 ? also : []).map(h => `<rect ${R(h)} fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3" opacity=".75"/>`).join('');
+  const cw = card.offsetWidth, ch = card.offsetHeight, m = 8, top0 = phone() ? 50 : 58, maxY = H0 - ch - m, maxX = W0 - cw - m;
+  if (!u) { card.style.left = Math.round((W0 - cw) / 2) + 'px'; card.style.top = Math.round(Math.max(top0, (H0 - ch) / 2)) + 'px'; return; }
+  const cx = Math.min(maxX, Math.max(m, (u.l + u.r) / 2 - cw / 2)), cands = [];
+  const add = (x, y) => { x = Math.min(maxX, Math.max(m, x)); y = Math.min(maxY, Math.max(top0, y)); cands.push({ l: x, t: y, r: x + cw, b: y + ch }); };
+  add(cx, u.b + 12); add(cx, u.t - ch - 12); add(m, top0); add(m, maxY); add(maxX, top0); add(maxX, maxY);
+  if (!phone()) { add(u.r + 14, u.t); add(u.l - cw - 14, u.t); add(u.r + 14, u.b - ch); add(u.l - cw - 14, u.b - ch); }
+  const area = r => Math.max(1, (r.r - r.l) * (r.b - r.t));
+  const cost = c => 6 * ovl(c, u) / area(u) + also.reduce((a, r) => a + ovl(c, r) / area(r), 0) / Math.max(1, also.length) * 5
+    + Math.hypot((c.l + c.r) / 2 - (u.l + u.r) / 2, (c.t + c.b) / 2 - (u.t + u.b) / 2) / (W0 + H0);
+  const best = cands.sort((a, b) => cost(a) - cost(b))[0];
+  card.style.left = Math.round(best.l) + 'px'; card.style.top = Math.round(best.t) + 'px'; }
 function tourFollow() { if (!T.on) return; placeTour(false); requestAnimationFrame(tourFollow); }
 async function showStep() {
   const st = T.steps[T.i], n = T.steps.length - 1; T.busy = true;
   $('#tourNext').disabled = $('#tourBack').disabled = true; $('#tourCard').classList.add('fading');
   if (st.go) { await st.go(); await wait(phone() ? 380 : 250); }
-  if (st.scrollTop) { const pan = $(st.scrollTop), sels = typeof st.target === 'function' ? st.target() : st.target, t = sels && document.querySelector(sels[0]);
+  if (st.scrollTop) { const pan = $(st.scrollTop), t = document.querySelector(sels(st.target)[0]);
     if (t && !phone()) t.scrollIntoView({ block: 'nearest' }); else if (pan) pan.scrollTop = 0; await wait(60); }
-  $('#tourStep').textContent = st.welcome ? 'Welcome' : `Tour · ${T.i} of ${n}`;
+  $('#tourStep').textContent = st.welcome ? 'Welcome' : `Tour · ${T.i} of ${n} · ${st.title}`;
   $('#tourTitle').textContent = st.title; $('#tourText').textContent = st.text;
+  $('#tourExtra').replaceChildren(...(st.extra ? [st.extra()] : []));
   $('#tourDots').replaceChildren(...(st.welcome ? [] : T.steps.slice(1).map((_, k) => el('i', { class: k + 1 === T.i ? 'on' : k + 1 < T.i ? 'past' : '' }))));
   $('#tourBack').textContent = st.welcome ? 'I\'ve been here before' : 'Back'; $('#tourBack').hidden = !st.welcome && T.i <= 1;
   $('#tourNext').textContent = st.welcome ? 'Show me around' : st.done ? 'Done' : 'Next';
-  $('#tourX').setAttribute('aria-label', st.welcome ? 'Close' : 'Skip the tour');
+  $('#tourX').setAttribute('aria-label', st.welcome ? 'Close' : 'Skip the tour'); $('#tourMin').hidden = !!st.welcome || !!st.done;
+  if (st.welcome || st.done) setMin(false);
   placeTour(true); $('#tourCard').classList.remove('fading');
-  $('#tourNext').disabled = $('#tourBack').disabled = false; T.busy = false; $('#tourNext').focus({ preventScroll: true }); }
-$('#tourNext').addEventListener('click', () => { if (T.busy) return; const st = T.steps[T.i]; if (st.done) { endTour(false); T.saved = null; return; } T.i++; showStep(); });
+  $('#tourNext').disabled = $('#tourBack').disabled = false; T.busy = false; if (!T.min) $('#tourNext').focus({ preventScroll: true }); }
+$('#tourNext').addEventListener('click', () => { if (T.busy) return; const st = T.steps[T.i]; if (st.done) { endTour(false); return; } T.i++; showStep(); });
 $('#tourBack').addEventListener('click', () => { if (T.busy) return; if (T.steps[T.i].welcome) { endTour(false); return; } if (T.i > 1) { T.i--; showStep(); } });
 $('#tourX').addEventListener('click', () => endTour(T.i > 0));
+// hide the card to see what's under it: the Hide button, its title bar when hidden, or a tap on the dimmed screen
+$('#tourMin').addEventListener('click', e => { e.stopPropagation(); setMin(!T.min); });
+$('#tourCard .bar').addEventListener('click', e => { if (T.min && !e.target.closest('.x')) setMin(false); });
+$('#tourBlock').addEventListener('click', () => { const st = T.steps[T.i]; if (st && !st.welcome && !st.done) setMin(!T.min); });
 $('#tourAgain').addEventListener('click', () => { if (!S.region) { $('#about').hidden = true; toast('Enter a ZIP code first, then take the tour'); return; } startTour(false); });
 addEventListener('resize', () => { if (T.on) placeTour(true); });
 // ---------- power company picker ----------
@@ -780,8 +797,12 @@ $('#rvBtn').addEventListener('click', () => {
     S.rmode = false; S.selRegion = null; if (atFit()) { S.zoom = defZoom(); render(); renderQuery(); centerOn(...S.region.home); } else { render(); renderQuery(); } return; }
   S.sel = null; S.rmode = true; S.zoom = S.lv[0]; render(); renderQuery(); centerOn(W / 2, MH / 2);
   if (phone()) closeSheets(); });
-document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const w = b.dataset.close; if (w === 'sheet') closeSheets(); else if (w === 'layers') toggleLayers(false); else if (w === 'picker') $('#picker').hidden = true; else $('#about').hidden = true; }));
-document.querySelectorAll('[data-about]').forEach(b => b.addEventListener('click', () => { $('#about').hidden = false; }));
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const w = b.dataset.close; if (w === 'sheet') closeSheets(); else if (w === 'layers') toggleLayers(false); else if (w === 'picker') $('#picker').hidden = true; else if (w === 'sources') $('#sources').hidden = true; else $('#about').hidden = true; }));
+// data sources pop-up (from About, the Your power panel, the start screen and the end of the tour)
+function openSources() { $('#about').hidden = true; $('#layers').hidden = true; $('#sources').hidden = false; }
+document.querySelectorAll('[data-sources]').forEach(b => b.addEventListener('click', openSources));
+$('#sources').addEventListener('click', e => { if (e.target.id === 'sources') $('#sources').hidden = true; });
+document.querySelectorAll('[data-about]').forEach(b => b.addEventListener('click', () => { $('#sources').hidden = true; $('#about').hidden = false; }));
 $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#about').hidden = true; });
 function toggleLayers(v) { const L = $('#layers'); L.hidden = v === undefined ? !L.hidden : !v; $('#layersBtn').setAttribute('aria-expanded', String(!L.hidden)); $('#layersBtn').classList.toggle('on', !L.hidden); if (!L.hidden && phone()) closeSheets(); }
 $('#layersBtn').addEventListener('click', () => toggleLayers());
