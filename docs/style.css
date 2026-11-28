@@ -241,3 +241,12 @@ a.ver { color: inherit; }
 .t-desert { background-position: -144px 0; }
 .t-swamp { background-position: -168px 0; }
 .t-foreign { background-position: -192px 0; }
+.supbox { padding: 8px 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: none; }
+.supbox .big3 { font-family: VT323, monospace; font-size: 40px; font-weight: 400; line-height: 0.95; color: #b8432f; }
+.supbox.none .big3 { color: #6b6860; }
+.supbox.imp { border-left: 4px dashed #3d6fb5; }
+.supbox.imp .big3 { color: #2f5f9e; }
+.supmath { display: grid; grid-template-columns: 12px 1fr; align-items: baseline; gap: 1px 4px; font-size: 12px; margin: 2px 0 4px; }
+.supmath b { font-weight: 700; }
+.supmath i { font-style: normal; color: #6b6860; font-weight: 700; }
+.toprow.imp { border-left: 3px dashed #3d6fb5; }

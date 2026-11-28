@@ -34,7 +34,23 @@ const fontsReady = document.fonts ? Promise.all([document.fonts.load('700 16px "
 const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), loadJSON('data/worlds.json'), loadJSON('data/flows.json').catch(() => ({ regions: {} })), loadJSON('data/prices.json').catch(() => null), fontsReady]).then(([g, p, rg, u, b, w, fl, pr]) => {
   GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u; WORLDS = w; FLOWS = fl; PRICES = pr;
   PLANTS = p.plants.map(([name, fuel, mw, lat, lon, gwh, owner, year, ri, eia, st], i) => ({ i, name, fuel, mw, lat, lon, gwh, owner, year, rg: p.regions[ri], eia, st }));
-  PLANTS.source = p.source; return true; });
+  PLANTS.source = p.source;
+  REGION_GEN = {}; PLANTS.forEach(q => { if (MIXGROUP[q.fuel] && q.gwh > 0) REGION_GEN[q.rg] = (REGION_GEN[q.rg] || 0) + q.gwh; });
+  return true; });
+let REGION_GEN = {};
+// how much of the power used at the selected ZIP a plant supplies (annual 2023 estimate). A grid region pools its power, so every
+// home in it gets the same blend: an in-region plant's share of the region's output x the part of the region's use made locally;
+// a plant in a region we import from: its share of that region's output x that region's share of our use.
+function zipShare(p) {
+  const R = S.region, F = R && R.FL, imp = F && !F.island ? F.imp : 0;
+  if (p.fuel === 'storage') return { how: 'storage', v: 0 };
+  if (!MIXGROUP[p.fuel] || !(p.gwh > 0)) return { how: 'idle', v: 0 };
+  if (p.inRegion) return { how: 'in', v: p.share * (1 - imp), reg: p.share, local: 1 - imp };
+  const src = F && F.from ? F.from.find(([c]) => c === p.rg) : null;
+  if (!src || !REGION_GEN[p.rg]) return { how: 'out', v: 0 };
+  return { how: 'imp', v: p.gwh / REGION_GEN[p.rg] * src[1], reg: p.gwh / REGION_GEN[p.rg], f: src[1] };
+}
+const sharePct = v => v >= 0.01 ? (v * 100).toFixed(1) + '%' : v >= 0.0001 ? (v * 100).toFixed(2) + '%' : v >= 0.00001 ? (v * 100).toFixed(3) + '%' : 'under 0.001%';
 async function lookupZip(z) { const d = z[0]; if (!ZIPS[d]) ZIPS[d] = await loadJSON('data/zips/' + d + '.json'); const r = ZIPS[d][z];
   return r ? { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3], utils: (r[4] || []).map(([id, rg, pred]) => ({ id, rg, pred: !!pred, name: UTILS[id] || (rg === 'PRMS' ? 'PREPA (operated by LUMA Energy)' : 'Utility #' + id) })) } : null; }
 // point-in-polygon fallback when a ZIP has no utility record
@@ -359,8 +375,10 @@ function buildMix() {
       el('span', { class: 'ic' }, [el('img', { src: `sprites/${G.sp}.gif`, alt: '' })]),
       el('span', { class: 'nm' }, [document.createTextNode(G.l), el('span', { class: 'qty', text: `${fmt(cnt[g] || 0)} plant${cnt[g] === 1 ? '' : 's'} · ${gw(cap[g] || 0)}` }), el('span', { class: 'sunk meter' }, [el('i', { style: `width:${v * 100}%;background:${G.c}` })])]),
       el('span', { class: 'num pct', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]); }));
-  $('#topList').replaceChildren(...R.top.slice(0, 5).map(q => el('button', { class: 'btn toprow', onclick: () => { select(q.i, true); } }, [
-    el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() }), el('span', { class: 'num', text: (q.share < 0.01 ? '<1' : Math.round(q.share * 100)) + '%' })])));
+  // biggest suppliers of this ZIP's power, local or imported, ranked by share of what you use
+  const sup = R.top.concat(S.near.filter(r => r.imp)).map(q => [q, zipShare(q).v]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  $('#topList').replaceChildren(...sup.map(([q, v]) => el('button', { class: 'btn toprow' + (q.imp ? ' imp' : ''), onclick: () => { select(q.i, true); } }, [
+    el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() + (q.imp ? ' · imported from ' + (RSHORT[q.rg] || q.rg) : '') }), el('span', { class: 'num', text: sharePct(v) })])));
   $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.scope === 'a' ? '; plants outside your region are gray' : ''}. Zoom all the way out to compare every region.` : 'No grid region found for this ZIP.';
 }
 // ---------- what it costs ----------
@@ -456,6 +474,7 @@ function buildLegend() {
 
 // ---------- selection / query ----------
 function select(i, center) {
+  if (i != null && S.scope === 'r' && PLANTS[i] && S.near && (S.near.find(r => r.i === i) || {}).imp) { S.sel = i; setScope('i'); }
   S.sel = i; S.selRegion = null; if (i != null && isRV()) S.zoom = defZoom(); render(); renderQuery();
   if (i != null && phone()) openSheet('pQuery');
   if (i != null && center) { const p = PLANTS[i], [x, y] = S.proj.fwd(p.lon, p.lat); if (x > 0 && y > 0 && x < W && y < MH) centerOn(x, y); }
@@ -467,9 +486,33 @@ function renderQuery() {
   const p = S.near.find(r => r.i === S.sel) || PLANTS[S.sel]; const F = FUELS[p.fuel];
   const L = layout(S.zoom), rep = L.hidden.get(p.i) || L.placed.find(q => q.p && q.p.i === p.i);
   const others = rep ? [rep.p].concat(rep.members).filter(m => m.i !== p.i) : [];
-  const RG = REGIONS[p.rg]; const facts = [['Capacity', fmt(p.mw) + ' MW'], ['Made in 2023', p.gwh ? fmt(p.gwh) + ' GWh' : '—'], ['Distance', Math.round(p.d) + ' miles'], ['Online since', p.year || '—'], ['Operator', p.owner || '—'], ['Grid region', RG ? RG.name + (p.inRegion ? ' (yours)' : '') : '—'], ['Share of region', p.inRegion && p.share ? (p.share < 0.001 ? '<0.1%' : (p.share * 100).toFixed(1) + '%') : '—']];
+  const RG = REGIONS[p.rg], storage = p.fuel === 'storage';
+  // every fact says something in words; no bare dashes
+  const made = p.gwh > 0 ? fmt(p.gwh) + ' GWh' : p.gwh < 0 ? `Used ${fmt(-p.gwh)} GWh more than it sent out` : 'None reported';
+  const facts = [['Capacity', fmt(p.mw) + ' MW'], ['Made in 2023', made], ['Distance', Math.round(p.d) + ' miles'], ['Online since', p.year || 'Not listed'], ['Operator', p.owner || 'Not listed'],
+    ['Grid region', RG ? RG.name + (p.inRegion ? ' (yours)' : '') : 'Not assigned'],
+    ['Share of its region\'s output', storage ? 'Not counted (storage)' : p.gwh > 0 && REGION_GEN[p.rg] && MIXGROUP[p.fuel] ? sharePct(p.gwh / REGION_GEN[p.rg]) : 'None (made no net power)']];
+  const why = [];
+  if (storage) why.push('Battery and storage sites charge from the grid and give the power back later, so their output isn\'t counted as supply.');
+  else if (!(p.gwh > 0)) why.push(p.gwh < 0 ? 'Negative output: it drew more from the grid than it sent out in 2023 (common for pumped storage and plants that sat idle while still drawing power).' : 'EPA lists no electricity from this plant in 2023: it may have been idle, newly built, or not required to report.');
+  if (!p.year) why.push('"Not listed" means EPA\'s data has no value for that field.'); else if (!p.owner) why.push('"Not listed" means EPA\'s data has no value for that field.');
+  // headline: how much of this ZIP's power it supplies
+  const Z = zipShare(p), zip = S.place.zip, RGn = RSHORT[p.rg] || (RG ? RG.name : p.rg);
+  const supText = Z.how === 'in' ? `It made ${sharePct(Z.reg)} of your grid region's 2023 electricity, and about ${Math.round(Z.local * 100)}% of the power used in your region was made inside it. The region pools its power, so every home in it gets the same blend.`
+    : Z.how === 'imp' ? `This plant is outside your grid region. Its power reaches you over the lines from ${RGn}, which supplied about ${sharePct(Z.f)} of the power your region used in 2023 (our estimate from EIA grid data). Imports mix into the regional pool, so your share is this plant's slice of what ${RGn} sends.`
+    : Z.how === 'storage' ? 'Batteries store power and give it back later, so they don\'t add to anyone\'s supply.'
+    : Z.how === 'idle' ? 'It made no net electricity in 2023.'
+    : `It's in the ${RGn} region, which didn't send power to yours in 2023 (by our estimate), so it isn't part of your supply.`;
+  // the arithmetic, so a tiny import number isn't a mystery
+  const math = Z.how === 'imp' ? [[sharePct(Z.reg), `of ${RGn}'s output`], [sharePct(Z.f), `of your power comes from ${RGn}`]]
+    : Z.how === 'in' ? [[sharePct(Z.reg), 'of your region\'s output'], [Math.round(Z.local * 100) + '%', 'of your power is made in your region']] : null;
+  const supBox = el('div', { class: 'sunk supbox' + (Z.v ? '' : ' none') + (Z.how === 'imp' ? ' imp' : '') }, [
+    el('span', { class: 'sub', text: (Z.how === 'imp' ? 'Imported · ' : '') + `Share of the power used in ZIP ${zip}` }),
+    el('b', { class: 'big3', text: Z.v ? (Z.v >= 0.00001 ? '≈ ' : '') + sharePct(Z.v) : '0%' }),
+    ...(math ? [el('div', { class: 'supmath num' }, [['', ...math[0]], ['×', ...math[1]], ['=', sharePct(Z.v), 'of the power used in your ZIP']].flatMap(([op, a, b]) => [el('i', { text: op }), el('span', {}, [el('b', { text: a }), ' ' + b])]))] : []),
+    el('span', { class: 'fine', text: supText })]);
   const kids = [el('div', { class: 'qhead' }, [el('span', { class: 'sunk pic' }, [el('img', { src: `sprites/${F.sp}.gif`, alt: '' })]), el('div', {}, [el('h2', { text: p.name.replace(/\s*\(\d+\)$/, '') }), el('span', { class: 'type', text: F.l, style: `background:${F.c}` })])]),
-    el('dl', { class: 'sunk facts num' }, facts.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: String(v) })]))];
+    supBox, el('dl', { class: 'sunk facts num' }, facts.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: String(v) })]))].concat(why.length ? [el('p', { class: 'fine', text: why.join(' ') })] : []);
   const q = encodeURIComponent, nm = p.name.replace(/\s*\([^)]*\)/g, '').trim() || p.name;
   const links = [['Satellite view', `https://www.google.com/maps/@?api=1&map_action=map&center=${p.lat},${p.lon}&zoom=16&basemap=satellite`, 'See the site from above on Google Maps'],
     ['Google Maps', `https://www.google.com/maps/search/?api=1&query=${q(p.lat + ',' + p.lon)}`, 'Open the location in Google Maps for directions'],

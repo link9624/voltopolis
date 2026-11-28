@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.5.1 — 2026-11-27
+
+- **Plant details show how much of your power the plant supplies:** "Share of the power used in ZIP 20120 ≈ 6.5%", with a one-line explanation. For plants in your region it's the plant's share of the region's output times the part of your region's power made locally. For plants in regions you import from, it's the plant's share of that region times that region's share of your power. Other plants show 0%, with the reason.
+- Imported plants spell out the math, e.g. "6.6% of Mid-Atlantic's output × 22.0% of your power comes from Mid-Atlantic = 1.5% of the power used in your ZIP", and explain how imports reach you.
+- "Biggest plants supplying you" in the mix tab ranks local and imported plants together by share of your ZIP's power. Imported ones are marked (in Manhattan, two upstate plants make the top five). Tapping one while on "My region" switches the map to "+ Imports" so it's visible.
+- No more bare dashes in plant details. Missing values say "Not listed" or "None reported", and a note explains negative or missing output and storage sites.
+
 ## 0.5.0 — 2026-11-27
 
 - **New terrain, closer to SimCity.** Mostly green land with gentle shading instead of loud color blocks:
