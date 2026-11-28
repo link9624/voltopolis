@@ -10,7 +10,9 @@
 
 - **ZIP → power company → grid region.** Looks up the electric companies serving a ZIP code (EPA Power Profiler). If more than one serves it, it asks which one is yours, with an "I don't know" option.
 - **Your power mix.** The official EPA eGRID2023 fuel mix for your grid region (eGRID subregion), with the number of plants and the total capacity behind each fuel.
-- **The map.** 12,612 US power plants as animated 16-bit sprites at their real locations. Dashed lines run to your home from the 12 plants that make the most of your region's electricity. Sprites and labels never overlap at any zoom: crowded plants are nudged apart or grouped into "+N" clusters.
+- **The map.** A pannable pixel-art map of the whole lower 48 (Alaska, Hawaii and Puerto Rico get their own), with 12,612 US power plants as animated 16-bit sprites at their real locations. Dashed lines run to your home from the 12 plants that make the most of your region's electricity. Sprites and labels never overlap at any zoom: crowded plants are nudged apart or grouped into "+N" clusters.
+- **My region / All plants.** By default only your grid region's plants are drawn. Switch to "All plants" to add everyone else's in gray: they're nearby, but they aren't part of your mix.
+- **Region view.** Zoom all the way out to see every grid region shaded by its biggest source, with a mini mix bar on each. Tap one for its full mix, plant count and biggest plants.
 - **Plant details.** Capacity, 2023 output, operator, year online, share of your region, plus links to a satellite view, Google Maps, the plant's EIA record, Wikipedia and a web search.
 - **Works on phones.** Pinch zoom, bottom sheets and pop-ups, no page scrolling.
 - **Shareable.** `…/voltopolis/#80202` opens straight to that ZIP.
@@ -20,8 +22,9 @@
 ```
 docs/     The website. Plain HTML, CSS and JS with no build step. GitHub Pages serves this folder.
   index.html, app.js, style.css   app shell, logic and styling
-  terrain.js                      pixel-art terrain renderer
-  data/                           plants, grid regions, utilities, ZIP lookups, geography (JSON)
+  terrain.js                      pixel-art terrain renderer (used by tools/ and the start screen)
+  terrain/                        pre-rendered map tiles: L48, AK, HI, PR (+ water animation frames)
+  data/                           plants, grid regions, utilities, ZIP lookups, geography, map worlds (JSON)
   sprites/                        animated GIF sprites, still PNGs, sprite bounding boxes
   fonts/                          self-hosted Pixelify Sans and VT323 (with their OFL licenses)
 tools/    Scripts that regenerate docs/data and docs/sprites from the source data.
@@ -67,7 +70,11 @@ node geo.mjs                             # docs/data/geo.json (states, Canada/Me
 python3 prep_egrid.py                    # plants.json, regions.json, utilities.json, zips/
 
 node sprites.mjs                         # redraws every sprite into docs/sprites
+
+node terrain_tiles.mjs && python3 tiles.py   # re-renders the map tiles into docs/terrain + docs/data/worlds.json
 ```
+
+Run `terrain_tiles.mjs` again after changing `docs/terrain.js` or `geo.json`. It renders each map once (about 3 seconds for the lower 48) and `tiles.py` cuts it into 512-pixel exact-palette PNG tiles, so phones never have to draw the terrain themselves.
 
 When EPA publishes a new eGRID year, point `prep_egrid.py` at the new workbook and update the sheet names (`PLNT23`, `SRL23`, `GEN23`) and the year labels in the app.
 

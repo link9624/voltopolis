@@ -58,7 +58,7 @@
     <section id="mapwin">
       <div id="box" aria-label="Power plant map. Pinch or use the zoom buttons." tabindex="0">
         <div id="scene">
-          <canvas id="terrain"></canvas>
+          <div id="terrain"><div id="tw" data-f="0"></div><img id="small" alt="" hidden></div>
           <div id="lbls"></div>
           <svg id="ov" aria-hidden="true"></svg>
           <div id="sprites"></div>
@@ -72,11 +72,14 @@
         <button class="btn" id="layersBtn" aria-label="Layers and legend" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 21 8l-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
         <button class="btn" id="homeBtn" aria-label="Center on my home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M6 10v10h12V10"/></svg></button>
       </div>
+      <div id="scope" class="seg" role="group" aria-label="Which plants to show"><button class="btn" data-s="r">My region</button><button class="btn" data-s="a">All plants</button></div>
       <div id="hint" class="sunk chip">Pinch to zoom · tap a plant</div>
+      <div id="rlegend" class="win rleg" hidden></div>
       <button id="filterChip" class="btn on chip" hidden></button>
       <div id="layers" class="win pop" hidden>
         <div class="bar"><span>Layers</span><button class="btn x" data-close="layers" aria-label="Close">✕</button></div>
         <div class="pad col">
+          <label class="tog"><input type="checkbox" id="tAll"> Plants outside my region (gray)</label>
           <label class="tog"><input type="checkbox" id="tLines" checked> Power flow lines</label>
           <label class="tog"><input type="checkbox" id="tNames" checked> Plant names</label>
           <label class="tog"><input type="checkbox" id="tAnim" checked> Animate sprites</label>
@@ -96,7 +99,7 @@
           </div>
           <p class="fine">The terrain is drawn for looks from rough outlines of each region. It isn't elevation or land-use data.</p>
           <button class="linkish" data-about>About the data and method</button>
-          <p class="fine">Dashed lines run from the 12 plants that supply the most of your local mix, ending at that plant or at the "+N" cluster it belongs to. An arrow at the map edge means the plant is off this map. Dotted leaders point to a plant's exact spot when it was nudged to avoid overlap. "+N" means more plants share that spot; zoom in to separate them.</p>
+          <p class="fine">The map shows your grid region's plants. Switch to "All plants" to add everyone else's in gray: they're on the same map, but they aren't part of your mix. Dashed lines run from the 12 plants that make the most of your region's power, ending at that plant or at the "+N" cluster it belongs to. Dotted leaders point to a plant's exact spot when it was nudged to avoid overlap. "+N" means more plants share that spot; zoom in to separate them. Zoom all the way out for the region view.</p>
         </div>
       </div>
     </section>
@@ -115,7 +118,7 @@
         </div>
       </div>
       <div id="pQuery" class="win panel">
-        <div class="bar"><span>Plant details</span><button class="btn x" data-close="sheet" aria-label="Close">✕</button></div>
+        <div class="bar"><span id="qTitle">Plant details</span><button class="btn x" data-close="sheet" aria-label="Close">✕</button></div>
         <div class="pad col" id="qBody"><p class="sub">Tap a building on the map to see what it is.</p></div>
       </div>
     </aside>
@@ -134,7 +137,7 @@
       <p><b>Plants.</b> Every US power plant in EPA's eGRID2023 database (12,612 plants, built from EIA forms 860 and 923), with 2023 capacity and net generation.</p>
       <p><b>Your power company.</b> EPA's Power Profiler lists the electric companies serving each ZIP code and which grid region each belongs to. If more than one company serves your ZIP, you pick yours, or choose "I don't know" and we use the most common one.</p>
       <p><b>Your mix.</b> The official eGRID2023 resource mix for your grid region (an "eGRID subregion"): the share of all electricity generated inside that region in 2023 by each fuel. It doesn't count power bought from neighboring regions, and it isn't your utility's own contract mix, which most utilities don't publish in a standard way.</p>
-      <p><b>Map.</b> The dashed line is EPA's representational outline of your grid region. State lines come from the US Census, Canada/Mexico and lakes from Natural Earth. Mountains, deserts and farmland are hand-drawn for looks, not elevation data. Plants are placed at their real coordinates; crowded ones are nudged apart or merged into a "+N" cluster so nothing overlaps.</p>
+      <p><b>Map.</b> The dashed line is EPA's representational outline of your grid region. State lines come from the US Census, Canada/Mexico and lakes from Natural Earth. Mountains, deserts and farmland are hand-drawn for looks, not elevation data. Plants are placed at their real coordinates; crowded ones are nudged apart or merged into a "+N" cluster so nothing overlaps. The map covers the whole lower 48 (Alaska, Hawaii and Puerto Rico each get their own), and zooming all the way out shows every grid region colored by its biggest source.</p>
       <p><b>Links.</b> Each plant links to a satellite view and to Google Maps, to its official record in EIA's Electricity Data Browser (by EIA plant ID), and to Wikipedia and web searches by name. There's no national list of plant websites, so the website link is a search.</p>
       <p><b>ZIP codes</b> are matched to their center point (zipcodes package, US Census data).</p>
       <p class="fine">Prototype built with Claude. Sprites are original pixel art.</p>

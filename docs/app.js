@@ -1,10 +1,12 @@
 (() => {
 'use strict';
 // ---------- constants ----------
-let W = 680, MH = 420; const SLAB = 10, K = 64, TILT = 0.72;
-const LEVELS = [0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4];
-const SCALE = { 0.75: 0.5, 1: 0.5, 1.5: 0.75, 2: 1, 2.5: 1, 3: 1, 3.5: 1.5, 4: 1.5 };
-const MAX_SPRITES = 70, LINES = 12;
+// The map is one pre-rendered "world" (lower 48, Alaska, Hawaii or Puerto Rico) in base pixels; zoom scales it.
+let W = 3067, MH = 1235, H = 1245;
+const BASE_LEVELS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4]; // plus a fit-to-screen region view below these
+const SCALE = { 0.5: 0.5, 0.75: 0.5, 1: 0.5, 1.5: 0.75, 2: 1, 2.5: 1, 3: 1, 3.5: 1.5, 4: 1.5 };
+const MAX_REG = 260, MAX_OTHER = 420, LINES = 12;
+const RSHORT = { AKGD: 'Alaska Railbelt', AKMS: 'Rural Alaska', AZNM: 'Southwest', CAMX: 'California', ERCT: 'Texas (ERCOT)', FRCC: 'Florida', HIMS: 'Maui, Hawaiʻi & Kauaʻi', HIOA: 'Oʻahu', MROE: 'East Wisconsin', MROW: 'Upper Midwest', NEWE: 'New England', NWPP: 'Northwest', NYCW: 'NYC & Westchester', NYLI: 'Long Island', NYUP: 'Upstate NY', PRMS: 'Puerto Rico', RFCE: 'Mid-Atlantic', RFCM: 'Michigan', RFCW: 'Ohio Valley', RMPA: 'Rockies', SPNO: 'Kansas & W. Missouri', SPSO: 'Southern Plains', SRMV: 'Mississippi Valley', SRMW: 'Missouri & Illinois', SRSO: 'Deep South', SRTV: 'Tennessee Valley', SRVC: 'Virginia & Carolinas' };
 const FUELS = {
   gas: { l: 'Natural gas', c: '#ff9f3f', sp: 'gas' }, coal: { l: 'Coal', c: '#6e6259', sp: 'coal' }, nuclear: { l: 'Nuclear', c: '#9b7bea', sp: 'nuclear', wk: 'nuclear generating station' },
   hydro: { l: 'Hydro', c: '#3a8fd6', sp: 'hydro', wk: 'dam' }, wind: { l: 'Wind', c: '#22c3b0', sp: 'wind', wk: 'wind farm' }, solar: { l: 'Solar', c: '#f2c418', sp: 'solar', wk: 'solar farm' },
@@ -23,15 +25,15 @@ const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.a
 const phone = () => matchMedia('(max-width: 760px)').matches;
 
 // ---------- data ----------
-let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null; const ZIPS = {};
+let GEO = null, STATES = null, PLANTS = null, BBOX = null, REGIONS = null, UTILS = null, WORLDS = null; const ZIPS = {};
 const loadJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
 const fontsReady = document.fonts ? Promise.all([document.fonts.load('700 16px "Pixelify Sans"'), document.fonts.load('600 14px "Pixelify Sans"'), document.fonts.load('16px VT323')]).catch(() => {}) : Promise.resolve();
-const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), fontsReady]).then(([g, p, rg, u, b]) => {
-  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u;
+const base = Promise.all([loadJSON('data/geo.json'), loadJSON('data/plants.json'), loadJSON('data/regions.json'), loadJSON('data/utilities.json'), loadJSON('sprites/bbox.json'), loadJSON('data/worlds.json'), fontsReady]).then(([g, p, rg, u, b, w]) => {
+  GEO = g; STATES = topojson.feature(g.states, g.states.objects.states); BBOX = b; REGIONS = rg; UTILS = u; WORLDS = w;
   PLANTS = p.plants.map(([name, fuel, mw, lat, lon, gwh, owner, year, ri, eia, st], i) => ({ i, name, fuel, mw, lat, lon, gwh, owner, year, rg: p.regions[ri], eia, st }));
   PLANTS.source = p.source; return true; });
 async function lookupZip(z) { const d = z[0]; if (!ZIPS[d]) ZIPS[d] = await loadJSON('data/zips/' + d + '.json'); const r = ZIPS[d][z];
-  return r ? { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3], utils: (r[4] || []).map(([id, rg, pred]) => ({ id, rg, pred: !!pred, name: UTILS[id] || 'Utility #' + id })) } : null; }
+  return r ? { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3], utils: (r[4] || []).map(([id, rg, pred]) => ({ id, rg, pred: !!pred, name: UTILS[id] || (rg === 'PRMS' ? 'PREPA (operated by LUMA Energy)' : 'Utility #' + id) })) } : null; }
 // point-in-polygon fallback when a ZIP has no utility record
 function regionAt(lon, lat) { const inRing = (r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) c = !c; } return c; };
   for (const [code, R] of Object.entries(REGIONS)) for (const poly of R.geo || []) if (inRing(poly[0]) && !poly.slice(1).some(inRing)) return code; return null; }
@@ -41,7 +43,14 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { 
 function nearestZip(lat, lon) { let best = null, bd = 1e9; for (const d of Object.keys(ZIPS)) for (const [z, r] of Object.entries(ZIPS[d])) { const dd = (r[0] - lat) ** 2 + ((r[1] - lon) * Math.cos(lat * Math.PI / 180)) ** 2; if (dd < bd) { bd = dd; best = { zip: z, lat: r[0], lon: r[1], city: r[2], st: r[3] }; } } return best; }
 
 // ---------- state ----------
-const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, filter: null, lines: true, names: true, anim: true, region: null, layouts: {}, terr: null, frame: 0 };
+const S = { util: null, rcode: null, place: null, zoom: 1.5, sel: null, selRegion: null, filter: null, lines: true, names: true, anim: true, showAll: store.get('vp-all') === '1', region: null, layouts: {}, frame: 0, lv: BASE_LEVELS };
+const MIXKEY = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' };
+const groupMix = R => { const m = {}; if (R) for (const [k, v] of Object.entries(R.mix)) { const g = MIXKEY[k] || 'other'; m[g] = (m[g] || 0) + v / 100; } return m; };
+const topGroup = R => Object.entries(groupMix(R)).sort((a, b) => b[1] - a[1])[0][0];
+const isRV = () => !!S.rvl && S.rvl.includes(S.zoom);
+// which pre-rendered world a ZIP belongs to
+const worldOf = p => p.lon < -129 && p.lat > 50 ? 'AK' : p.lon < -150 && p.lat < 25 ? 'HI' : p.lon > -68 && p.lon < -64 && p.lat < 19.5 ? 'PR'
+  : p.lon > -128 && p.lon < -65 && p.lat > 24 && p.lat < 50.5 ? 'L48' : null;
 
 // ---------- start screen ----------
 const zipForm = $('#zipForm'), zipIn = $('#zip'), zipMsg = $('#zipMsg');
@@ -56,7 +65,9 @@ $('#locBtn').addEventListener('click', () => {
 async function go(z) {
   if (!/^\d{5}$/.test(z)) { zipMsg.textContent = 'Enter a 5-digit ZIP code.'; return; }
   zipMsg.textContent = 'Building your map…';
-  try { await base; const p = await lookupZip(z); if (!p) { zipMsg.textContent = 'ZIP ' + z + ' not found.'; return; } zipMsg.textContent = ''; openPlace(p); if (location.hash !== '#' + z) history.replaceState(null, '', '#' + z); }
+  try { await base; const p = await lookupZip(z); if (!p) { zipMsg.textContent = 'ZIP ' + z + ' not found.'; return; }
+    if (!worldOf(p)) { zipMsg.textContent = `ZIP ${z} (${p.city}, ${p.st}) is outside the map. Voltopolis covers the 50 states, DC and Puerto Rico.`; return; }
+    zipMsg.textContent = ''; openPlace(p); if (location.hash !== '#' + z) history.replaceState(null, '', '#' + z); }
   catch (e) { zipMsg.textContent = 'Could not load data (' + e.message + ').'; }
 }
 $('#zipBtn').addEventListener('click', () => { $('#app').hidden = true; $('#start').hidden = false; zipIn.value = S.place ? S.place.zip : ''; zipIn.focus(); });
@@ -66,23 +77,30 @@ base.then(() => { const r = Terrain.render(GEO, STATES, { lon0: -96.5, lat0: 38.
   c.getContext('2d').putImageData(new ImageData(r.frames[0], r.W, r.H), 0, 0); }).catch(() => {});
 
 // ---------- open a place ----------
+function setWorld(wn) {
+  const w = WORLDS[wn], c = Math.cos(w.lat0 * Math.PI / 180); S.wname = wn; S.world = w; W = w.W; MH = w.MH; H = w.H; S.tz = null; S.rlist = null;
+  S.proj = { fwd: (lon, lat) => [(lon - w.lon0) * c * w.K + W / 2, (w.lat0 - lat) * w.K * w.TILT + MH / 2] };
+  const img = (src, cls) => el('img', { src, class: cls, alt: '', draggable: 'false', loading: 'lazy', decoding: 'async' });
+  S.tiles = w.tiles.map(([r, c2, tw, th, wave]) => { const b = `terrain/${wn}/${r}_${c2}`;
+    return { r, c: c2, w: tw, h: th, imgs: [img(b + '.png', 't0')].concat(wave ? [img(b + '_w1.png', 'w1'), img(b + '_w2.png', 'w2')] : []) }; });
+  $('#tw').replaceChildren(...S.tiles.flatMap(t => t.imgs)); $('#small').src = `terrain/${wn}/small.png`;
+}
+// zoom levels: a fit-to-screen region view, then the fixed plant levels that are bigger than it
+function computeLevels() { const fit = Math.round(Math.min(box.clientWidth / W, box.clientHeight / H) * 960) / 1000;
+  S.rvl = [fit]; if (fit * 2 < BASE_LEVELS[0] * 0.8) S.rvl.push(Math.round(fit * 2000) / 1000); // narrow screens get a closer region view too
+  S.lv = S.rvl.concat(BASE_LEVELS.filter(l => l > S.rvl[S.rvl.length - 1] * 1.25)); }
 function openPlace(p, keep) {
-  const ph = phone(); W = ph ? 560 : 680; MH = ph ? 600 : 420;
-  S.place = p; if (!keep) { S.sel = null; S.filter = null; } S.layouts = {}; S.zoom = ph ? 1.5 : 2;
+  const wn = worldOf(p); if (!wn) return;
+  S.place = p; if (!keep) { S.sel = null; S.filter = null; S.selRegion = null; } S.layouts = {};
   $('#start').hidden = true; $('#app').hidden = false;
   $('#zipLbl').textContent = p.zip; $('#cityLbl').textContent = p.city + ', ' + p.st;
   document.title = 'Voltopolis — ' + p.city + ', ' + p.st;
-  const kk = p.lat < 23 && p.lon < -150 ? 150 : p.lat > 51 ? 36 : K;
-  const view = { lon0: p.lon, lat0: p.lat, K: kk, TILT, W, H: MH };
-  S.terr = Terrain.render(GEO, STATES, view, SLAB);
-  const pr = S.terr.proj; const [bx0, by0, bx1, by1] = pr.bbox();
-  // nearby plants (distance + map position), region-independent
-  const reg = [];
-  for (const pl of PLANTS) { const d = hav(p.lat, p.lon, pl.lat, pl.lon); const [x, y] = pr.fwd(pl.lon, pl.lat); const inView = x > 6 && y > 6 && x < W - 6 && y < MH - 6;
-    if (!inView && d > 1500) continue; reg.push({ ...pl, d, x, y, inView }); }
+  if (S.wname !== wn) setWorld(wn);
+  // every plant on this map, with its position and distance from home
+  const pr = S.proj, reg = [];
+  for (const pl of PLANTS) { const [x, y] = pr.fwd(pl.lon, pl.lat); if (x < 4 || y < 4 || x > W - 4 || y > MH - 4) continue; reg.push({ ...pl, d: hav(p.lat, p.lon, pl.lat, pl.lon), x, y }); }
   S.near = reg; S.home = pr.fwd(p.lon, p.lat);
-  // terrain canvas
-  const cv = $('#terrain'); cv.width = W; cv.height = MH + SLAB; S.ctx = cv.getContext('2d'); S.imgs = S.terr.frames.map(f => new ImageData(f, W, MH + SLAB)); S.ctx.putImageData(S.imgs[0], 0, 0);
+  const prev = S.zoom, pref = phone() ? 1.5 : 2; computeLevels(); S.zoom = keep && S.lv.includes(prev) ? prev : S.lv.includes(pref) ? pref : (S.lv.find(l => l > pref) || S.lv[S.lv.length - 1]);
   // power company -> grid region
   const saved = store.get('gs-util-' + p.zip), us = p.utils;
   let u = null; if (saved === 'unsure') u = null; else if (saved) u = us.find(x => String(x.id) === saved) || null;
@@ -96,34 +114,47 @@ function applyUtil(u, first) {
   const p = S.place, us = p.utils, pred = us.find(x => x.pred) || us[0] || null;
   S.util = u; const eff = u || pred; S.rcode = eff ? eff.rg : regionAt(p.lon, p.lat);
   const code = S.rcode, R = REGIONS[code] || null;
-  const reg = S.near.filter(r => r.rg === code || r.inView);
-  const inRegion = S.near.filter(r => r.rg === code && MIXGROUP[r.fuel]);
+  S.near.forEach(r => { r.inRegion = r.rg === code; });
+  const inRegion = S.near.filter(r => r.inRegion && MIXGROUP[r.fuel]);
   const totGwh = inRegion.reduce((a, r) => a + Math.max(0, r.gwh), 0) || 1;
-  S.near.forEach(r => { r.share = r.rg === code && MIXGROUP[r.fuel] ? Math.max(0, r.gwh) / totGwh : 0; r.inRegion = r.rg === code; });
-  const mix = {}; if (R) for (const [k, v] of Object.entries(R.mix)) { const g = { coal: 'coal', oil: 'oil', gas: 'gas', nuclear: 'nuclear', hydro: 'hydro', wind: 'wind', solar: 'solar' }[k] || 'other'; mix[g] = (mix[g] || 0) + v / 100; }
-  const inView = S.near.filter(r => r.inView);
-  const score = r => (r.fuel === 'storage' ? r.mw * 1.5 : Math.max(0, r.gwh)) / (1 + Math.pow(r.d / 110, 1.5)) * (r.inRegion ? 1.6 : 1) + r.mw * 0.05;
-  const top = inRegion.slice().sort((a, b) => b.gwh - a.gwh).slice(0, LINES);
-  const topIn = top.filter(r => r.inView), topSet = new Set(topIn.map(r => r.i));
-  const cand = topIn.concat(inView.filter(r => !topSet.has(r.i)).sort((a, b) => score(b) - score(a))).slice(0, MAX_SPRITES);
-  S.region = { reg, inView, inRegion, cand, top, topIds: new Set(top.map(r => r.i)), mix, code, R, home: S.home };
+  S.near.forEach(r => { r.share = r.inRegion && MIXGROUP[r.fuel] ? Math.max(0, r.gwh) / totGwh : 0; });
+  const mix = groupMix(R);
+  // what gets drawn: your region's plants by size (biggest 12 always), then, with "All plants", everyone else's
+  const wt = r => r.fuel === 'storage' ? r.mw * 1.5 : Math.max(0, r.gwh) + r.mw * 0.05;
+  const top = inRegion.slice().sort((a, b) => b.gwh - a.gwh).slice(0, LINES), topSet = new Set(top.map(r => r.i));
+  const allReg = S.near.filter(r => r.inRegion);
+  const regCand = top.concat(allReg.filter(r => !topSet.has(r.i)).sort((a, b) => wt(b) - wt(a))).slice(0, MAX_REG);
+  const othCand = S.near.filter(r => !r.inRegion).sort((a, b) => wt(b) - wt(a)).slice(0, MAX_OTHER);
+  S.region = { inRegion, allReg, regCand, othCand, top, topIds: topSet, mix, code, R, home: S.home };
   S.layouts = {}; S.outline = null;
+  if (S.sel != null && !S.showAll && !(S.near.find(r => r.i === S.sel) || {}).inRegion) S.sel = null;
   buildMix(); buildLegend(); render(); renderQuery();
 }
-clearInterval(S.wt); S.wt = setInterval(() => { if (!S.imgs || !S.anim || document.hidden) return; S.frame = (S.frame + 1) % 3; S.ctx.putImageData(S.imgs[S.frame], 0, 0); }, 450);
+clearInterval(S.wt); S.wt = setInterval(() => { if (!S.anim || document.hidden || !S.tiles) return; S.frame = (S.frame + 1) % 3; $('#tw').dataset.f = S.frame; }, 450);
+function setShowAll(v) { S.showAll = v; store.set('vp-all', v ? '1' : '0'); $('#tAll').checked = v;
+  document.querySelectorAll('#scope .btn').forEach(b => b.classList.toggle('on', (b.dataset.s === 'a') === v));
+  if (!v && S.sel != null && !(S.near.find(r => r.i === S.sel) || {}).inRegion) S.sel = null;
+  if (S.region) { buildMix(); buildLegend(); render(); renderQuery(); } }
 
 // ---------- layout (collision-free, per zoom) ----------
 const measure = (() => { const sp = document.createElement('span'), cache = new Map(); sp.style.cssText = 'position:absolute;left:-9999px;top:-9999px;white-space:nowrap;visibility:hidden'; document.body.append(sp);
   return (t, font) => { const k = font + '|' + t; if (cache.has(k)) return cache.get(k); sp.style.font = font; sp.textContent = t; const w = sp.getBoundingClientRect().width; cache.set(k, w); return w; }; })();
 const hit = (a, b, pad) => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad;
+// bucket grid so collision checks stay fast with hundreds of sprites across the whole country
+function Grid(cs) { const m = new Map(), key = (x, y) => (x + 4096) * 65536 + (y + 4096);
+  const each = (b, pad, fn) => { const x0 = Math.floor((b.x0 - pad) / cs), x1 = Math.floor((b.x1 + pad) / cs), y0 = Math.floor((b.y0 - pad) / cs), y1 = Math.floor((b.y1 + pad) / cs);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (fn(key(x, y))) return true; return false; };
+  return { add(b, it) { each(b, 0, k => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(it); }); },
+    any(b, pad, test) { return each(b, pad, k => { const a = m.get(k); return !!a && a.some(test); }); } }; }
 function layout(z) {
-  const key = z + (phone() ? 'p' : 'd'); if (S.layouts[key]) return S.layouts[key];
-  const s = SCALE[z], showNames = s >= 0.75, tagFs = phone() ? 15 : 17, R = S.region, T = S.terr, isMax = z === LEVELS[LEVELS.length - 1];
-  const tagFont = tagFs + 'px VT323, monospace', obst = [], states = [], cities = [];
+  const key = z + (phone() ? 'p' : 'd') + (S.showAll ? 'a' : 'r'); if (S.layouts[key]) return S.layouts[key];
+  const s = SCALE[z] || 0.5, showNames = s >= 0.75, tagFs = phone() ? 15 : 17, R = S.region, T = S.world, isMax = z === S.lv[S.lv.length - 1];
+  const tagFont = tagFs + 'px VT323, monospace', states = [], cities = [];
   const stFs = Math.max(10, Math.min(20, Math.round(5 + z * 4))), full = z >= 1.5;
-  const Wz = W * z, Hz = MH * z, placed = [], sw = 40 * s;
+  const Wz = W * z, Hz = MH * z, placed = [], sw = 40 * s, gP = Grid(96), gO = Grid(96);
   const inMap = b => b.x0 >= 2 && b.x1 <= Wz - 2 && b.y0 >= 2 && b.y1 <= Hz - 2;
-  const free = (b, padO = 2) => inMap(b) && !placed.some(q => hit(b, q.box, 3)) && !obst.some(o => hit(b, o, padO));
+  const free = (b, padO = 2) => inMap(b) && !gP.any(b, 3, q => hit(b, q.box, 3)) && !gO.any(b, padO, o => hit(b, o, padO));
+  const put = q => { placed.push(q); gP.add(q.box, q); }, obst = b => gO.add(b, b);
   const ringsTo = (r0, r1, step, n) => { const out = []; for (let r = r0; r <= r1; r += step) for (let k = 0; k < n; k++) { const a = k / n * 2 * Math.PI; out.push([Math.cos(a) * r, Math.sin(a) * r * 0.8]); } return out; };
   const near = ringsTo(4, Math.max(sw * 1.3, 26), 4, 16), far = ringsTo(Math.max(sw * 1.3, 26) + 4, isMax ? Math.max(sw * 7, 260) : Math.max(sw * 4, 90), 5, 24);
   const find = (boxFn, tx, ty, offs) => { for (const [dx, dy] of offs) { const b = boxFn(tx + dx, ty + dy); if (free(b)) return { ax: tx + dx, ay: ty + dy, box: b }; } return null; };
@@ -134,28 +165,29 @@ function layout(z) {
     return b; };
   // home first
   const [hx, hy] = R.home; const hb = boxOf('home', hx * z, hy * z, null); hb.y0 -= 20;
-  placed.push({ home: true, ax: hx * z, ay: hy * z, tx: hx * z, ty: hy * z, box: hb, members: [] });
+  put({ home: true, ax: hx * z, ay: hy * z, tx: hx * z, ty: hy * z, box: hb, members: [] });
   const ctFs = Math.max(11, Math.min(15, Math.round(9 + z * 1.5))), ctFont = `600 ${ctFs}px "Pixelify Sans", sans-serif`;
   const placeCity = c => { const kind = c.tier === 1 ? 'metro' : 'town', tx = c.x * z, ty = c.y * z;
     const spot = find((ax, ay) => boxOf(kind, ax, ay, c.n, ctFont, ctFs), tx, ty, [[0, 0]].concat(near.slice(0, c.tier === 1 ? 80 : 32)));
-    if (spot) { placed.push({ city: c, kind, tx, ty, ...spot, members: [] }); cities.push({ n: c.n, kind, ax: spot.ax, ay: spot.ay, x: spot.ax, y: spot.ay + 13 * s, fs: ctFs }); return; }
+    if (spot) { put({ city: c, kind, tx, ty, ...spot, members: [] }); cities.push({ n: c.n, kind, ax: spot.ax, ay: spot.ay, x: spot.ax, y: spot.ay + 13 * s, fs: ctFs }); return; }
     const w = measure(c.n, ctFont) + 6, b = { x0: tx - w / 2, x1: tx + w / 2, y0: ty - ctFs - 2, y1: ty + 2 }; // label only
-    if (free(b, 3)) { obst.push(b); cities.push({ n: c.n, kind: null, x: tx, y: ty - ctFs, fs: ctFs }); } };
+    if (free(b, 3)) { obst(b); cities.push({ n: c.n, kind: null, x: tx, y: ty - ctFs, fs: ctFs }); } };
   const placePlant = p => { const tx = p.x * z, ty = p.y * z, label = showNames ? shortName(p.name) + ' +99' : null, kind = FUELS[p.fuel].sp;
     const fn = (ax, ay) => boxOf(kind, ax, ay, label, tagFont, tagFs), isTop = R.topIds.has(p.i);
     let spot = find(fn, tx, ty, [[0, 0]].concat(near));
-    let nq = null, nd = 1e9; placed.forEach(q => { if (!q.p) return; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } });
+    // only cluster with plants on the same side of the region line, so gray and colored never mix
+    let nq = null, nd = 1e9; for (const q of placed) { if (!q.p || q.p.inRegion !== p.inRegion) continue; const d = Math.hypot(q.tx - tx, q.ty - ty); if (d < nd) { nd = d; nq = q; } }
     const close = nq && nd < Math.max(sw * 2.4, 40);
     if (!spot && (isMax || (isTop && !close))) spot = find(fn, tx, ty, far); // at max zoom (and for top sources) look farther instead of merging
-    if (spot) { placed.push({ p, tx, ty, ...spot, members: [] }); return; }
+    if (spot) { put({ p, tx, ty, ...spot, members: [] }); return; }
     if (nq && (isTop || isMax || close)) nq.members.push(p); };
-  const tiers = T.cityPx.filter(c => z >= 1.5 || c.tier === 1);
+  const tiers = T.cities.filter(c => z >= 1.5 || c.tier === 1);
   tiers.filter(c => c.tier === 1).forEach(placeCity);
   // state names
   T.stateLabels.forEach(l => { const n = full ? l.n : l.a, x = l.x * z, y = l.y * z, w = measure(n, `700 ${stFs}px "Pixelify Sans", sans-serif`) + n.length * 2 + 6;
-    const b = { x0: x - w / 2, x1: x + w / 2, y0: y - stFs / 2 - 2, y1: y + stFs / 2 + 2 }; if (hit(b, hb, 8) || obst.some(o => hit(b, o, 4)) || placed.some(q => q.city && hit(b, q.box, 4))) return; obst.push(b); states.push({ n, x, y, fs: stFs }); });
-  R.cand.filter(p => R.topIds.has(p.i)).forEach(placePlant);
-  R.cand.filter(p => !R.topIds.has(p.i)).forEach(placePlant);
+    const b = { x0: x - w / 2, x1: x + w / 2, y0: y - stFs / 2 - 2, y1: y + stFs / 2 + 2 }; if (hit(b, hb, 8) || gO.any(b, 4, o => hit(b, o, 4)) || gP.any(b, 4, q => q.city && hit(b, q.box, 4))) return; obst(b); states.push({ n, x, y, fs: stFs }); });
+  R.regCand.forEach(placePlant); // biggest 12 come first in this list
+  if (S.showAll) R.othCand.forEach(placePlant);
   tiers.filter(c => c.tier !== 1).forEach(placeCity);
   const out = { z, s, isMax, showNames, tagFs, states, cities, placed, hidden: new Map() };
   placed.forEach(q => q.members.forEach(m => out.hidden.set(m.i, q)));
@@ -166,12 +198,21 @@ function shortName(n) { let s = n.replace(/\([^)]*\)/g, ' ').replace(/\b(Generat
 
 // ---------- render map ----------
 const box = $('#box'), scene = $('#scene'), ov = $('#ov');
+function sizeTerrain(z, rv) {
+  const t = $('#terrain'), sm = $('#small'), tw = $('#tw'); t.style.width = W * z + 'px'; t.style.height = H * z + 'px';
+  sm.hidden = !rv; tw.hidden = rv;
+  if (rv) { sm.style.width = W * z + 'px'; sm.style.height = MH * z + 'px'; sm.style.imageRendering = z * S.world.K / S.world.small.K >= 1 ? 'pixelated' : 'auto'; return; }
+  if (S.tz === z) return; S.tz = z; const T = S.world.tile;
+  S.tiles.forEach(t => t.imgs.forEach(im => { im.style.left = t.c * T * z + 'px'; im.style.top = t.r * T * z + 'px'; im.style.width = t.w * z + 'px'; im.style.height = t.h * z + 'px'; }));
+}
 function render() {
-  if (!S.region) return; const z = S.zoom, L = layout(z), s = L.s, R = S.region;
-  const sw = Math.round(W * z), sh = Math.round((MH + SLAB) * z);
+  if (!S.region) return; const z = S.zoom, rv = isRV(), R = S.region;
+  const sw = Math.round(W * z), sh = Math.round(H * z);
   scene.style.width = sw + 'px'; scene.style.height = sh + 'px';
-  const cv = $('#terrain'); cv.style.width = sw + 'px'; cv.style.height = sh + 'px';
-  $('#zread').textContent = z + '×';
+  sizeTerrain(z, rv); box.classList.toggle('rv', rv); $('#scope').hidden = rv; $('#rlegend').hidden = !rv;
+  $('#zread').textContent = rv ? (S.wname === 'L48' ? 'US' : S.wname) : z + '×';
+  if (rv) return renderRegions(z, sw, sh);
+  const L = layout(z), s = L.s;
   // labels
   const lb = $('#lbls'); lb.replaceChildren(...L.states.map(t => el('span', { class: 'lbl', text: t.n, style: `left:${t.x}px;top:${t.y}px;font-size:${t.fs}px` })),
     ...L.cities.map(t => el('span', { class: 'lbl city' + (t.kind ? ' under' : ''), text: t.n, style: `left:${t.x}px;top:${t.y}px;font-size:${t.fs}px` })));
@@ -179,7 +220,7 @@ function render() {
   ov.setAttribute('width', sw); ov.setAttribute('height', sh); ov.setAttribute('viewBox', `0 0 ${sw} ${sh}`);
   const ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
   const kids = []; const [hx, hy] = R.home;
-  if (R.R && R.R.geo) { S.outline = S.outline || {}; if (!S.outline[z]) { const pr = S.terr.proj; let d = '';
+  if (R.R && R.R.geo) { S.outline = S.outline || {}; if (!S.outline[z]) { const pr = S.proj; let d = '';
       for (const poly of R.R.geo) for (const ring of poly) { const pts = ring.map(([lo, la]) => pr.fwd(lo, la)); let xs = 1e9, xe = -1e9; pts.forEach(q => { xs = Math.min(xs, q[0]); xe = Math.max(xe, q[0]); });
         if (xe < -50 || xs > W + 50) continue; d += 'M' + pts.map(q => (q[0] * z).toFixed(1) + ' ' + (q[1] * z).toFixed(1)).join('L') + 'Z'; }
       S.outline[z] = d; }
@@ -204,7 +245,7 @@ function render() {
     const grp = q.home ? [] : [q.p].concat(q.members);
     const dim = S.filter && !q.home && !grp.some(m => MIXGROUP[m.fuel] === S.filter);
     const out = !q.home && !grp.some(m => m.inRegion);
-    const name = q.home ? 'Your home' : q.p.name + (q.members.length ? ` and ${q.members.length} more` : '') + (q.p.inRegion ? '' : ' (outside your grid region)');
+    const name = q.home ? 'Your home' : q.p.name + (q.members.length ? ` and ${q.members.length} more` : '') + (q.p.inRegion ? '' : ' (outside your grid region, not part of your mix)');
     const b = el('button', { class: 'plant' + (dim ? ' dim' : '') + (out ? ' out' : '') + (selRep === q ? ' sel' : ''), style: `left:${q.ax - 20 * s}px;top:${q.ay - 49 * s}px`, 'aria-label': name, title: name },
       [el('img', { src: S.anim ? `sprites/${kind}.gif` : `sprites/still/${kind}.png`, width: w, height: h, alt: '', draggable: 'false', style: `width:${w}px;height:${h}px` })]);
     if (!q.home) b.addEventListener('click', () => select(q.p.i)); else b.addEventListener('click', () => select(null));
@@ -215,9 +256,55 @@ function render() {
   });
   $('#sprites').replaceChildren(...sp); $('#tags').replaceChildren(...tags);
   // chips
-  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = R.R ? 'Dashed line: your grid region · pinch to zoom' : 'Pinch to zoom · tap a plant'; }
+  const fc = $('#filterChip'); if (S.filter) { fc.hidden = false; fc.textContent = 'Showing ' + GROUPS[S.filter].l.toLowerCase() + ' ✕'; $('#hint').hidden = true; } else { fc.hidden = true; $('#hint').hidden = false; $('#hint').textContent = !R.R ? 'Pinch to zoom · tap a plant' : S.showAll ? 'Gray plants are outside your grid region' : 'Dashed line: your grid region · zoom out for all regions'; }
   document.querySelectorAll('.mixrow').forEach(r => r.classList.toggle('on', r.dataset.g === S.filter));
 }
+// ---------- region view (fully zoomed out) ----------
+function regionList() {
+  if (S.rlist) return S.rlist; const pr = S.proj;
+  S.rlist = Object.entries(REGIONS).filter(([, R]) => R.geo && R.lab).map(([code, R]) => { const lab = pr.fwd(R.lab[0], R.lab[1]); let d = '', x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    if (lab[0] < 0 || lab[1] < 0 || lab[0] > W || lab[1] > MH) return null;
+    for (const poly of R.geo) for (const ring of poly) d += 'M' + ring.map(([lo, la]) => { const [x, y] = pr.fwd(lo, la); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; return x.toFixed(1) + ' ' + y.toFixed(1); }).join('L') + 'Z';
+    return { code, R, d, lab, top: topGroup(R), bb: [x0, y0, x1, y1] }; }).filter(Boolean);
+  return S.rlist; }
+function renderRegions(z, sw, sh) {
+  const ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
+  const list = regionList(), g = mk('g', { transform: `scale(${z})` }), mine = list.find(r => r.code === S.rcode);
+  list.forEach(r => { const p = mk('path', { d: r.d, class: 'rg' + (r.code === S.selRegion ? ' sel' : ''), fill: GROUPS[r.top].c, 'fill-rule': 'evenodd', 'vector-effect': 'non-scaling-stroke' });
+    const tt = mk('title', {}); tt.textContent = (RSHORT[r.code] || r.R.name) + ': tap for its mix'; p.append(tt); p.addEventListener('click', () => selectRegion(r.code)); g.append(p); });
+  if (mine) g.append(mk('path', { d: mine.d, fill: 'none', stroke: '#14130f', 'stroke-width': 5, opacity: 0.4, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }),
+    mk('path', { d: mine.d, fill: 'none', stroke: '#ff6f59', 'stroke-width': 2.5, 'stroke-dasharray': '7 4', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }));
+  ov.setAttribute('width', sw); ov.setAttribute('height', sh); ov.setAttribute('viewBox', `0 0 ${sw} ${sh}`); ov.replaceChildren(g);
+  // labels: name + a tiny mix bar where it fits, bar only where it doesn't, nothing if even that would overlap
+  const fs = phone() ? 11 : 13, font = `600 ${fs}px "Pixelify Sans", sans-serif`, labs = [];
+  const used = [{ x0: S.home[0] * z - 14, x1: S.home[0] * z + 14, y0: S.home[1] * z - 40, y1: S.home[1] * z + 6 }]; // keep the YOU marker clear
+  const order = list.slice().sort((a, b) => (b.code === S.rcode) - (a.code === S.rcode) || (b.code === S.selRegion) - (a.code === S.selRegion) || b.R.twh - a.R.twh);
+  const tight = W * z < 600; // a whole-country map this small only has room to name your region (and the one you picked)
+  order.forEach(r => { const name = RSHORT[r.code] || r.R.name, named = !tight || r.code === S.rcode || r.code === S.selRegion;
+    const tries = (named ? [{ name, w: Math.max(measure(name, font), 44) + 12, h: fs + 15 }] : []).concat([{ name: null, w: 52, h: 12 }]);
+    const offs = [[0, 0], [0, 22], [0, -22], [34, 0], [-34, 0], [0, 40]];
+    for (const t of tries) { let b = null, x = 0, y = 0;
+      for (const [dx, dy] of offs) { x = r.lab[0] * z + dx; y = r.lab[1] * z + dy; const c = { x0: x - t.w / 2, x1: x + t.w / 2, y0: y - t.h / 2, y1: y + t.h / 2 };
+        if (c.x0 >= 0 && c.x1 <= sw && c.y0 >= 0 && c.y1 <= MH * z && !used.some(u => hit(c, u, 3))) { b = c; break; } }
+      if (!b) continue; used.push(b);
+      const m = groupMix(r.R), segs = Object.entries(m).filter(([, v]) => v >= 0.01).sort((a, c) => c[1] - a[1]);
+      labs.push(el('button', { class: 'rlbl' + (r.code === S.rcode ? ' you' : '') + (r.code === S.selRegion ? ' sel' : '') + (t.name ? '' : ' bare'), style: `left:${x}px;top:${y}px`, title: name, 'aria-label': name + ' grid region', onclick: () => selectRegion(r.code) },
+        [t.name ? el('span', { text: name, style: `font-size:${fs}px` }) : '', el('span', { class: 'mb' }, segs.map(([k, v]) => el('i', { style: `width:${v * 100}%;background:${GROUPS[k].c}` })))]));
+      break; } });
+  $('#lbls').replaceChildren();
+  const s = 0.5, [hx, hy] = S.home, w = 40 * s, h = 62 * s;
+  $('#sprites').replaceChildren(el('div', { class: 'citysp', style: `left:${hx * z - 20 * s}px;top:${hy * z - 49 * s}px` }, [el('img', { src: S.anim ? 'sprites/home.gif' : 'sprites/still/home.png', width: w, height: h, alt: '', style: `width:${w}px;height:${h}px` })]));
+  $('#tags').replaceChildren(...labs, el('span', { class: 'you', text: 'YOU', style: `left:${hx * z}px;top:${hy * z - 21 * s - 4}px;font-size:${phone() ? 11 : 13}px` }));
+  const used2 = new Set(list.map(r => r.top));
+  $('#rlegend').replaceChildren(el('b', { text: 'Biggest source in each region' }), ...Object.entries(GROUPS).filter(([k]) => used2.has(k)).map(([k, G]) => el('span', {}, [el('i', { style: `background:${G.c}` }), document.createTextNode(G.l)])));
+  $('#filterChip').hidden = true; $('#hint').hidden = false; $('#hint').textContent = 'Tap a region to see its mix · zoom in for plants';
+}
+function selectRegion(code) { S.selRegion = code; S.sel = null; render(); renderQuery(); if (phone()) openSheet('pQuery'); }
+function zoomToRegion(code) {
+  const r = regionList().find(x => x.code === code); if (!r) return;
+  if (code !== S.rcode && !S.showAll) { setShowAll(true); toast('Showing all plants. Gray ones are outside your grid region.'); } const [x0, y0, x1, y1] = r.bb, bw = box.clientWidth * 0.92, bh = box.clientHeight * 0.92;
+  const plantLv = S.lv.filter(l => !S.rvl.includes(l)), fits = plantLv.filter(l => (x1 - x0) * l <= bw && (y1 - y0) * l <= bh); const t = fits.length ? fits[fits.length - 1] : plantLv[0];
+  S.zoom = t; render(); renderQuery(); centerOn((x0 + x1) / 2, (y0 + y1) / 2); if (phone()) closeSheets(); }
 $('#filterChip').addEventListener('click', () => { S.filter = null; render(); });
 
 // ---------- mix panel ----------
@@ -247,21 +334,23 @@ function buildMix() {
       el('span', { class: 'num pct', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]); }));
   $('#topList').replaceChildren(...R.top.slice(0, 5).map(q => el('button', { class: 'btn toprow', onclick: () => { select(q.i, true); } }, [
     el('span', { text: shortName(q.name) + ' · ' + FUELS[q.fuel].l.toLowerCase() }), el('span', { class: 'num', text: (q.share < 0.01 ? '<1' : Math.round(q.share * 100)) + '%' })])));
-  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. Plants outside your region are drawn faded. ${fmt(R.inView.length)} plants are on this map; the ${R.cand.length} biggest are drawn.` : 'No grid region found for this ZIP.';
+  $('#mixNote').textContent = R.R ? `Fuel mix: EPA eGRID2023, all electricity generated inside the ${R.R.name} region in 2023 (${fmt(R.R.twh)} TWh). Power traded with neighboring regions isn't counted. The map draws the ${fmt(R.regCand.length)} biggest of your region's ${fmt(R.allReg.length)} sites (smaller ones are left off or grouped as "+N")${S.showAll ? '; plants outside your region are gray' : ''}. Zoom all the way out to compare every region.` : 'No grid region found for this ZIP.';
 }
 function buildLegend() {
-  const used = new Set(S.region.cand.map(p => p.fuel));
+  const used = new Set(S.region.regCand.concat(S.showAll ? S.region.othCand : []).map(p => p.fuel));
   $('#legend').replaceChildren(...Object.entries(FUELS).filter(([k]) => used.has(k)).map(([k, f]) => el('span', {}, [el('img', { src: `sprites/${f.sp}.gif`, alt: '' }), document.createTextNode(f.l)])));
 }
 
 // ---------- selection / query ----------
 function select(i, center) {
-  S.sel = i; render(); renderQuery();
+  S.sel = i; S.selRegion = null; if (i != null && isRV()) S.zoom = defZoom(); render(); renderQuery();
   if (i != null && phone()) openSheet('pQuery');
-  if (i != null && center) { const p = PLANTS[i], [x, y] = S.terr.proj.fwd(p.lon, p.lat); if (x > 0 && y > 0 && x < W && y < MH) centerOn(x, y); }
+  if (i != null && center) { const p = PLANTS[i], [x, y] = S.proj.fwd(p.lon, p.lat); if (x > 0 && y > 0 && x < W && y < MH) centerOn(x, y); }
 }
 function renderQuery() {
-  const qb = $('#qBody'); if (S.sel == null) { qb.replaceChildren(el('p', { class: 'sub', text: 'Tap a building on the map to see what it is.' })); return; }
+  const qb = $('#qBody'), rv = isRV(); $('#qTitle').textContent = rv ? 'Region details' : 'Plant details';
+  if (rv) { if (S.selRegion) renderRegion(S.selRegion); else qb.replaceChildren(el('p', { class: 'sub', text: 'Tap a region on the map to see where its electricity comes from.' })); return; }
+  if (S.sel == null) { qb.replaceChildren(el('p', { class: 'sub', text: 'Tap a building on the map to see what it is.' })); return; }
   const p = S.near.find(r => r.i === S.sel) || PLANTS[S.sel]; const F = FUELS[p.fuel];
   const L = layout(S.zoom), rep = L.hidden.get(p.i) || L.placed.find(q => q.p && q.p.i === p.i);
   const others = rep ? [rep.p].concat(rep.members).filter(m => m.i !== p.i) : [];
@@ -278,6 +367,19 @@ function renderQuery() {
   if (p.eia) kids.push(el('p', { class: 'fine', text: `EIA plant ID ${p.eia}. There's no national list of plant websites, so "Find website" runs a web search.` }));
   if (others.length) kids.push(el('p', { class: 'sub', text: L.isMax ? 'Also at this spot (these sit at nearly the same location):' : 'Also at this spot (zoom in to separate):' }), el('div', { class: 'row' }, others.slice(0, 8).map(m => el('button', { class: 'btn', text: shortName(m.name), onclick: () => select(m.i) }))));
   qb.replaceChildren(...kids);
+}
+function renderRegion(code) {
+  const R = REGIONS[code], m = groupMix(R), rows = Object.entries(m).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1]);
+  const pl = PLANTS.filter(p => p.rg === code && MIXGROUP[p.fuel]), cnt = {}, cap = {}; pl.forEach(p => { const g = MIXGROUP[p.fuel]; cnt[g] = (cnt[g] || 0) + 1; cap[g] = (cap[g] || 0) + p.mw; });
+  const gw = mw => mw >= 1000 ? (mw / 1000).toFixed(mw >= 10000 ? 0 : 1) + ' GW' : fmt(mw) + ' MW', big = pl.slice().sort((a, b) => b.gwh - a.gwh).slice(0, 3);
+  const mine = code === S.rcode;
+  $('#qBody').replaceChildren(
+    el('div', { class: 'qhead' }, [el('div', {}, [el('h2', { text: RSHORT[code] || R.name }), el('span', { class: 'type', text: mine ? 'Your grid region' : 'Grid region', style: `background:${mine ? '#ff6f59' : '#c9c6bd'}` })])]),
+    el('div', { class: 'sunk mixbar' }, rows.map(([g, v]) => el('span', { style: `width:${v * 100}%;background:${GROUPS[g].c}`, title: `${GROUPS[g].l} ${Math.round(v * 100)}%` }))),
+    el('div', { class: 'col' }, rows.map(([g, v]) => el('div', { class: 'rrow' }, [el('i', { style: `background:${GROUPS[g].c}` }), el('span', { text: GROUPS[g].l }), el('span', { class: 'qty', text: `${fmt(cnt[g] || 0)} plant${cnt[g] === 1 ? '' : 's'} · ${gw(cap[g] || 0)}` }), el('b', { class: 'num', text: (v < 0.01 ? '<1' : Math.round(v * 100)) + '%' })]))),
+    el('dl', { class: 'sunk facts num' }, [['EPA name', `${R.name} (${code})`], ['Made in 2023', fmt(R.twh) + ' TWh'], ['Power plants', fmt(pl.length)], ['Capacity', gw(pl.reduce((a, p) => a + p.mw, 0))], ['Biggest plants', big.map(p => shortName(p.name)).join(', ')]].flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+    el('button', { class: 'btn go', text: 'Zoom in on this region', onclick: () => zoomToRegion(code) }),
+    el('p', { class: 'fine', text: 'Color on the map = the biggest source. Mix: EPA eGRID2023, electricity generated inside the region in 2023.' }));
 }
 // ---------- power company picker ----------
 function openPicker() {
@@ -306,6 +408,9 @@ $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#ab
 function toggleLayers(v) { const L = $('#layers'); L.hidden = v === undefined ? !L.hidden : !v; $('#layersBtn').setAttribute('aria-expanded', String(!L.hidden)); $('#layersBtn').classList.toggle('on', !L.hidden); if (!L.hidden && phone()) closeSheets(); }
 $('#layersBtn').addEventListener('click', () => toggleLayers());
 $('#tLines').addEventListener('change', e => { S.lines = e.target.checked; render(); });
+$('#tAll').addEventListener('change', e => setShowAll(e.target.checked));
+document.querySelectorAll('#scope .btn').forEach(b => b.addEventListener('click', () => setShowAll(b.dataset.s === 'a')));
+setShowAll(S.showAll);
 $('#tNames').addEventListener('change', e => { S.names = e.target.checked; render(); });
 $('#tAnim').addEventListener('change', e => { S.anim = e.target.checked; render(); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) { S.anim = false; $('#tAnim').checked = false; }
@@ -313,18 +418,19 @@ $('#shareBtn').addEventListener('click', async () => { const url = location.href
   try { if (navigator.share) { await navigator.share({ title: 'Voltopolis', text: 'Where does the power in ' + S.place.city + ' come from?', url }); return; } await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url); } });
 
 // ---------- zoom / pan ----------
-const snap = v => LEVELS.reduce((b, l) => Math.abs(l - v) < Math.abs(b - v) ? l : b, LEVELS[0]);
-const stepZ = d => LEVELS[Math.max(0, Math.min(LEVELS.length - 1, LEVELS.indexOf(S.zoom) + d))];
+const snap = v => S.lv.reduce((b, l) => Math.abs(Math.log(l / v)) < Math.abs(Math.log(b / v)) ? l : b, S.lv[0]);
+const stepZ = d => S.lv[Math.max(0, Math.min(S.lv.length - 1, S.lv.indexOf(S.zoom) + d))];
 function focal(cx, cy) { const r = scene.getBoundingClientRect(), b = box.getBoundingClientRect(); return { fx: (cx - r.left) / S.zoom, fy: (cy - r.top) / S.zoom, bx: cx - b.left - box.clientLeft, by: cy - b.top - box.clientTop, ox: cx - r.left, oy: cy - r.top }; }
 function setZoom(t, f) { if (t === S.zoom) return; S.zoom = t; render(); renderQuery();
   if (f) { box.scrollLeft = scene.offsetLeft + f.fx * t - f.bx; box.scrollTop = scene.offsetTop + f.fy * t - f.by; } }
 function zoomBy(d) { const b = box.getBoundingClientRect(); setZoom(stepZ(d), focal(b.left + b.width / 2, b.top + b.height / 2)); }
 function centerOn(x, y) { box.scrollLeft = scene.offsetLeft + x * S.zoom - box.clientWidth / 2; box.scrollTop = scene.offsetTop + y * S.zoom - box.clientHeight / 2; }
 $('#zin').addEventListener('click', () => zoomBy(1)); $('#zout').addEventListener('click', () => zoomBy(-1));
-$('#homeBtn').addEventListener('click', () => centerOn(...S.region.home));
+const defZoom = () => { const pref = phone() ? 1.5 : 2; return S.lv.includes(pref) ? pref : (S.lv.find(l => l > pref) || S.lv[S.lv.length - 1]); };
+$('#homeBtn').addEventListener('click', () => { if (isRV()) { S.zoom = defZoom(); render(); renderQuery(); } centerOn(...S.region.home); });
 let G = null, wheelT = 0, drag = null, eat = false;
-function live(k) { const t = Math.max(LEVELS[0], Math.min(LEVELS[LEVELS.length - 1], S.zoom * k)); G.k = t / S.zoom; scene.style.transformOrigin = `${G.f.ox}px ${G.f.oy}px`; scene.style.transform = `scale(${G.k})`; $('#zread').textContent = t.toFixed(1) + '×'; }
-function commit() { const g = G; G = null; if (!g) return; scene.style.transform = ''; const t = snap(S.zoom * g.k); if (t === S.zoom) { $('#zread').textContent = t + '×'; return; } setZoom(t, g.f); }
+function live(k) { const t = Math.max(S.lv[0], Math.min(S.lv[S.lv.length - 1], S.zoom * k)); G.k = t / S.zoom; scene.style.transformOrigin = `${G.f.ox}px ${G.f.oy}px`; scene.style.transform = `scale(${G.k})`; $('#zread').textContent = t.toFixed(1) + '×'; }
+function commit() { const g = G; G = null; if (!g) return; scene.style.transform = ''; const t = snap(S.zoom * g.k); if (t === S.zoom) { render(); return; } setZoom(t, g.f); }
 const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 box.addEventListener('touchstart', e => { if (e.touches.length === 2) { e.preventDefault(); const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2, my = (e.touches[0].clientY + e.touches[1].clientY) / 2; G = { d0: dist(e.touches), k: 1, f: focal(mx, my) }; } }, { passive: false });
 box.addEventListener('touchmove', e => { if (G && G.d0 && e.touches.length === 2) { e.preventDefault(); live(dist(e.touches) / G.d0); } }, { passive: false });
@@ -336,7 +442,9 @@ box.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clien
 const pup = () => { if (drag && drag.moved) { eat = true; setTimeout(() => { eat = false; }, 0); } drag = null; box.style.cursor = ''; }; box.addEventListener('pointerup', pup); box.addEventListener('pointercancel', pup);
 box.addEventListener('click', e => { if (eat) { e.stopPropagation(); e.preventDefault(); eat = false; } }, true);
 box.addEventListener('keydown', e => { if (e.key === '+' || e.key === '=') { zoomBy(1); e.preventDefault(); } else if (e.key === '-') { zoomBy(-1); e.preventDefault(); } });
-let lastPhone = phone(); addEventListener('resize', () => { const p = phone(); if (p !== lastPhone) { lastPhone = p; if (!p) closeSheets(); if (S.place) { openPlace(S.place, true); } } });
+let lastPhone = phone(), rsT = 0; addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => {
+  const p = phone(); if (p !== lastPhone) { lastPhone = p; if (!p) closeSheets(); if (S.place) openPlace(S.place, true); return; }
+  if (!S.region || $('#app').hidden) return; const wasRV = isRV(); computeLevels(); S.zoom = wasRV ? S.lv[0] : snap(S.zoom); render(); }, 150); });
 
 // ---------- boot ----------
 const hz = location.hash.replace('#', ''); if (/^\d{5}$/.test(hz)) { zipIn.value = hz; go(hz); }

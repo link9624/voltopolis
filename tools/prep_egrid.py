@@ -75,6 +75,37 @@ for f in sj['features']:
     if 'name' not in p or not g or p['name'] not in mixes: continue
     polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']
     mixes[p['name']]['geo'] = [[thin(r) for r in poly if len(r) > 3] for poly in polys]
+# label anchor: the interior point of the largest polygon farthest from its edges (grid search)
+import math
+def label_point(polys):
+    c = 0.8  # rough lon scale at US latitudes
+    def area(r): return abs(sum((r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]) for i in range(len(r) - 1))) / 2
+    def inside(x, y, r):
+        k = False; j = len(r) - 1
+        for i in range(len(r)):
+            (xi, yi), (xj, yj) = r[i], r[j]
+            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi: k = not k
+            j = i
+        return k
+    big = max(polys, key=lambda pl: area(pl[0]))
+    edges = [(r[i], r[i + 1]) for pl in polys for r in pl for i in range(len(r) - 1)]
+    def dist(x, y):
+        best = 1e9
+        for (ax, ay), (bx, by) in edges:
+            ax2, bx2, x2 = ax * c, bx * c, x * c; dx, dy = bx2 - ax2, by - ay
+            t = max(0, min(1, ((x2 - ax2) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1)))
+            best = min(best, math.hypot(x2 - ax2 - t * dx, y - ay - t * dy))
+        return best
+    xs = [q[0] for q in big[0]]; ys = [q[1] for q in big[0]]; bestp, bd = None, -1
+    for gi in range(28):
+        for gj in range(28):
+            x = min(xs) + (max(xs) - min(xs)) * (gi + 0.5) / 28; y = min(ys) + (max(ys) - min(ys)) * (gj + 0.5) / 28
+            if not inside(x, y, big[0]) or any(inside(x, y, h) for h in big[1:]): continue
+            d = dist(x, y)
+            if d > bd: bd, bestp = d, (round(x, 2), round(y, 2))
+    return list(bestp) if bestp else [round(sum(xs) / len(xs), 2), round(sum(ys) / len(ys), 2)]
+for m in mixes.values():
+    if m.get('geo'): m['lab'] = label_point(m['geo'])
 json.dump(mixes, open(OUT + '/regions.json', 'w'), separators=(',', ':'))
 print('regions', len(mixes), 'bytes', os.path.getsize(OUT + '/regions.json'))
 
