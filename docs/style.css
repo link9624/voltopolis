@@ -213,9 +213,9 @@ a.ver { color: inherit; }
 .tabs { display: flex; gap: 0; padding: 8px 10px 0; position: sticky; top: 26px; z-index: 1; background: var(--face); }
 .tab { flex: 1; min-height: 40px; font-size: 14px; font-weight: 600; padding: 0 6px; }
 .tab[aria-selected="true"] { border-color: var(--lo) var(--hi) var(--hi) var(--lo); background: #fffbe8; }
-.hero { padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
-.hero .big3 { font-family: VT323, monospace; font-size: 46px; line-height: 0.9; }
-.hero .big3 small { font-size: 22px; }
+.costhero { padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.costhero .big3 { font-family: VT323, monospace; font-size: 46px; line-height: 0.9; }
+.costhero .big3 small { font-size: 22px; }
 .usage { display: flex; flex-direction: column; gap: 4px; }
 .usage input[type=range] { width: 100%; accent-color: #1f4d46; }
 .usage .lbl2 { display: flex; justify-content: space-between; font-size: 13px; }
@@ -233,3 +233,5 @@ a.ver { color: inherit; }
 @media (max-width: 760px) { .tabs { top: 28px; } #stripPrice { font-size: 18px; margin-right: 6px; } }
 .chart .ax { font: 10px VT323, monospace; fill: #4a473f; }
 .chart { padding: 8px; }
+.fbnote { margin-top: 6px; font-size: 13px; padding: 4px 6px; background: #fff1c2; border: 1px solid #d9a400; }
+#tabCost > *, #tabMix > * { flex: none; }

@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org/): while Voltopolis is pre-1.0, a minor bump (0.x.0) means new features, a patch bump (0.x.y) means fixes.
 
+## 0.4.1 — 2026-11-27
+
+- When there's no price for your power company (or you chose "Mine isn't listed"), the cost tab now says so right under the bill estimate and lists your company as "no price on file" in the comparison, instead of only in the fine print.
+- Fixed the bill box being clipped (it shared a style name with the start screen), which also stacked the start screen's sprites.
+- Start screen mentions what your power costs.
+
 ## 0.4.0 — 2026-11-27
 
 - **What it costs.** The "Your power mix" panel is now **Your power**, with two tabs: *Where it comes from* (the mix, as before) and *What it costs*.

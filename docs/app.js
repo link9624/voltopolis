@@ -389,22 +389,26 @@ function buildCost() {
   slider.addEventListener('input', () => { const k = +slider.value; kv.textContent = fmt(k) + ' kWh'; hb.textContent = money(price * k / 100); setHs(k); cmpRows.forEach(r => r.upd(k)); $('#stripPrice').textContent = '~' + money(price * k / 100) + '/mo'; });
   slider.addEventListener('change', () => { S.kwh = +slider.value; store.set('vp-kwh', S.kwh); });
   const reset = el('button', { class: 'linkish', text: S0 ? `${stn} average (${fmt(S0.kwh)})` : 'average', onclick: () => { S.kwh = null; store.set('vp-kwh', ''); buildCost(); } });
-  kids.push(el('div', { class: 'sunk hero' }, [el('span', { class: 'sub', text: 'A typical month here costs about' }), hb, hs]),
+  // say plainly when there's no company price and the state average stands in
+  const fb = uNow != null ? null : S.utilOther ? `You chose "Mine isn't listed", so this uses the ${stn} average price.`
+    : u ? `No price on file for ${uName(u)}${st === 'TX' ? ' (in most of Texas the wires company doesn\'t sell power; you pick a retail plan)' : ''}, so this uses the ${stn} average price.` : `No power company on file for this ZIP, so this uses the ${stn} average price.`;
+  kids.push(el('div', { class: 'sunk costhero' }, [el('span', { class: 'sub', text: 'A typical month here costs about' }), hb, hs].concat(fb ? [el('span', { class: 'fbnote', text: '⚠ ' + fb })] : [])),
     el('div', { class: 'usage' }, [el('div', { class: 'lbl2' }, [el('span', { text: 'Your use per month' }), kv]), slider, el('div', { class: 'lbl2' }, [el('span', { class: 'fine', text: 'Reset to ' }), reset])]));
   // comparison
   const rows = []; if (uNow != null) rows.push([uName(u), uNow, `Your company · 2024 average ${cents(ur)}, updated for ${stn}'s change since`, '#ff6f59']);
+  else if (u && !S.utilOther) rows.push([uName(u), null, 'Your company · no price on file, state average used', '#ff6f59']);
   if (S0) rows.push([stn, S0.ttm, 'State average · last 12 months', '#ffd23f']); rows.push(['United States', US.ttm, 'National average · last 12 months', '#9b9a94']);
-  const mx = Math.max(...rows.map(r => r[1])) * 1.05, cmpRows = [];
+  const mx = Math.max(...rows.map(r => r[1] || 0)) * 1.05, cmpRows = [];
   kids.push(el('h3', { text: 'Price per kWh, compared' }), el('div', { class: 'cmp' }, rows.flatMap(([n, v, sub, c]) => { const bm = el('small'); const row = { upd: k => { bm.textContent = money(v * k / 100) + '/mo'; } }; row.upd(kwh); cmpRows.push(row);
-    return [el('div', { class: 'who' }, [el('span', { text: n, title: n }), el('span', { class: 'bar2' }, [el('i', { style: `width:${v / mx * 100}%;background:${c}` })]), el('span', { class: 'fine', text: sub })]), el('b', {}, [document.createTextNode(cents(v)), bm])]; })));
+    if (v == null) { row.upd = () => {}; bm.textContent = ''; }
+    return [el('div', { class: 'who' }, [el('span', { text: n, title: n }), el('span', { class: 'bar2' }, [el('i', { style: `width:${(v || 0) / mx * 100}%;background:${c}` })]), el('span', { class: 'fine', text: sub })]), el('b', {}, [document.createTextNode(v == null ? 'n/a' : cents(v)), bm])]; })));
   if (S0 && st !== 'PR') { const ranked = Object.entries(P.states).filter(([k]) => k !== 'US' && k !== 'PR').sort((a, b) => a[1].ttm - b[1].ttm), rk = ranked.findIndex(([k]) => k === st) + 1;
     const vsUS = (S0.ttm / US.ttm - 1) * 100;
     kids.push(el('p', { class: 'callout', text: `${stn} is the ${ordinal(rk)} cheapest of 50 states and D.C., ${Math.abs(vsUS) < 1 ? 'right at' : Math.round(Math.abs(vsUS)) + '% ' + (vsUS < 0 ? 'below' : 'above')} the national average.` })); }
   // history (inflation-adjusted by default)
   if (S0) kids.push(...costHistory(P, S0, US, stn));
   const notes = [`Average prices: what homes paid in total (energy, delivery and fixed charges) divided by the kWh they used, so your rate plan can differ. ${stn} and U.S.: EIA form 861M, ${P.ttm}.`];
-  if (uNow == null && u) notes.push(`${uName(u)} isn't in the 2024 utility rate data${st === 'TX' ? ' (in most of Texas the wires company doesn\'t sell power; you pick a retail plan)' : ''}, so the ${stn} average is used.`);
-  else if (uNow != null) notes.push(`${uName(u)}: 2024 residential average from EIA form 861 (via NREL), scaled by ${stn}'s price change from 2024 to the last 12 months.`);
+  if (uNow != null) notes.push(`${uName(u)}: 2024 residential average from EIA form 861 (via NREL), scaled by ${stn}'s price change from 2024 to the last 12 months.`);
   if (CHOICE.has(st)) notes.push(`In ${stn} many homes buy power from a retail supplier instead of the utility, which can change the price.`);
   kids.push(el('p', { class: 'fine', text: notes.join(' ') }));
   box.replaceChildren(...kids);
